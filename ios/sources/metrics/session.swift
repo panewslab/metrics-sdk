@@ -71,6 +71,15 @@ final class Session {
     open(time, resume: resume)
   }
 
+  func setTestMode(_ enabled: Bool, time: Instant) {
+    guard (headers.test == true) != enabled else { return }
+    progress(time, reason: "environment", terminal: true)
+    headers.test = enabled ? true : nil
+    headers.session_id = nil
+    view = nil
+    if active { begin(time, source: "direct") } else { snapshot(time) }
+  }
+
   func identify(_ id: String?, proof: IdentityProof?, time: Instant) {
     let next = id?.validID == true ? id : nil
     let signed = proof?.id == next && proof?.valid == true ? proof : nil

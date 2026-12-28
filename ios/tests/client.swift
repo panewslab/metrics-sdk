@@ -28,6 +28,13 @@ final class ClientTests: XCTestCase {
     XCTAssertEqual(last?.1.properties?["visible_ms"], 120)
     XCTAssertEqual(last?.1.view_id, events[1].1.view_id)
     XCTAssertNil(starts.last?.actor_id)
+
+    session.setTestMode(true, time: time(1_810_211))
+    session.setTestMode(true, time: time(1_810_212))
+    let boundary = events.suffix(3)
+    XCTAssertEqual(boundary.map { $0.1.event }, ["view.progress", "app.started", "article.opened"])
+    XCTAssertEqual(boundary.map { $0.0.test == true }, [false, true, true])
+    XCTAssertNotEqual(boundary.first?.0.session_id, boundary.last?.0.session_id)
   }
 
   func testPendingCrashPreservesItsBuildAndView() throws {
@@ -36,7 +43,7 @@ final class ClientTests: XCTestCase {
     defer { try? FileManager.default.removeItem(at: root) }
     let queue = DispatchQueue(label: "test")
     let headers = Headers(
-      device_id: UUID(), session_id: UUID(), actor_id: "alice", language: "en",
+      test: true, device_id: UUID(), session_id: UUID(), actor_id: "alice", language: "en",
       dimensions: ["app_version": "2.0.1", "diagnostics": true])
     let now = Instant.now
     let previous = Snapshot(
@@ -56,6 +63,7 @@ final class ClientTests: XCTestCase {
     XCTAssertEqual(files.count, 1)
     let body = try Data(contentsOf: XCTUnwrap(files.first))
     let packet = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
+    XCTAssertEqual(packet["test"] as? Bool, true)
     XCTAssertEqual(packet["session_id"] as? String, headers.session_id?.uuidString)
     XCTAssertEqual((packet["dimensions"] as? [String: Any])?["app_version"] as? String, "2.0.1")
     let events = try XCTUnwrap(packet["events"] as? [[String: Any]])

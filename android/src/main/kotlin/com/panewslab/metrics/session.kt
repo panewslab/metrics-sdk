@@ -21,7 +21,8 @@ internal class Session(
     private val environment: JSONObject,
     private val language: String,
     private val emit: (String, JSONObject) -> Unit,
-    private val remember: (Snapshot) -> Unit
+    private val remember: (Snapshot) -> Unit,
+    private var test: Boolean = false
 ) {
     private var session: String? = null
     private var account: String? = null
@@ -39,6 +40,7 @@ internal class Session(
 
     private fun envelope() = JSONObject().apply {
         put("schema", 1)
+        if (test) put("test", true)
         put("device_id", install)
         put("client", "android")
         put("dimensions", environment)
@@ -72,6 +74,15 @@ internal class Session(
         refresh()
         emit(headers, event("app.started", time.at))
         open(time, resume)
+    }
+
+    fun setTestMode(enabled: Boolean, time: Time) {
+        if (test == enabled) return
+        progress(time, "environment", true)
+        test = enabled
+        session = null
+        view = null
+        if (active) begin(time, "direct") else refresh()
     }
 
     fun identify(id: String?, assertion: IdentityProof?, time: Time) {

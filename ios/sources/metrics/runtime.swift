@@ -3,6 +3,7 @@ import Foundation
 struct Configuration: Sendable {
   let endpoint: URL
   let diagnostics: Bool
+  let test: Bool
   let language: String
   let environment: [String: MetricValue]
 }
@@ -65,7 +66,8 @@ final class Runtime: @unchecked Sendable {
       dimensions["diagnostics"] = false
     #endif
     let headers = Headers(
-      device_id: device, language: configuration.language, dimensions: dimensions)
+      test: configuration.test ? true : nil, device_id: device, language: configuration.language,
+      dimensions: dimensions)
     session = Session(
       headers: headers,
       emit: { headers, event in

@@ -15,26 +15,32 @@ public final class Metrics: NSObject {
   private var stopped = false
 
   public static func start(
-    endpoint: URL, diagnostics: Bool = false, source: String = "direct",
+    endpoint: URL, diagnostics: Bool = false, test: Bool? = nil, source: String = "direct",
     userID: (() -> String?)? = nil
   ) -> Metrics {
     precondition(
       endpoint.scheme == "https" && endpoint.host != nil && endpoint.user == nil
         && endpoint.password == nil && endpoint.query == nil && endpoint.fragment == nil
         && UUID(uuidString: endpoint.lastPathComponent) != nil)
-    if let current = clients[endpoint] { return current }
+    if let current = clients[endpoint] {
+      if let test { current.setTestMode(test) }
+      return current
+    }
     let client = Metrics(
-      endpoint: endpoint, diagnostics: diagnostics, source: source, userID: userID)
+      endpoint: endpoint, diagnostics: diagnostics, test: test ?? false, source: source,
+      userID: userID)
     clients[endpoint] = client
     return client
   }
 
-  private init(endpoint: URL, diagnostics: Bool, source: String, userID: (() -> String?)?) {
+  private init(
+    endpoint: URL, diagnostics: Bool, test: Bool, source: String, userID: (() -> String?)?
+  ) {
     self.endpoint = endpoint
     self.userID = userID
     self.source = source
     let bundle = Bundle.main
-    var environment: [String: MetricValue] = ["sdk_version": "1.13.0", "os": "iOS"]
+    var environment: [String: MetricValue] = ["sdk_version": "1.14.0", "os": "iOS"]
     let keys = ["CFBundleShortVersionString": "app_version", "CFBundleVersion": "app_build"]
     for (name, key) in keys {
       if let v = bundle.object(forInfoDictionaryKey: name) as? String, v.validID {
@@ -54,7 +60,8 @@ public final class Metrics: NSObject {
     let language = locale.matches("[a-zA-Z0-9-]{2,24}") ? locale : "und"
     runtime = Runtime(
       Configuration(
-        endpoint: endpoint, diagnostics: diagnostics, language: language, environment: environment))
+        endpoint: endpoint, diagnostics: diagnostics, test: test, language: language,
+        environment: environment))
     super.init()
     #if canImport(UIKit)
       let center = NotificationCenter.default
@@ -87,6 +94,11 @@ public final class Metrics: NSObject {
       runtime.flush()
     }
   #endif
+
+  /// Change environment without replacing the endpoint or the crash monitor.
+  public func setTestMode(_ enabled: Bool) {
+    runtime.submit { $0.setTestMode(enabled, time: $1) }
+  }
 
   public func deviceID(_ callback: @escaping @MainActor @Sendable (String) -> Void) {
     runtime.deviceID(callback)

@@ -6,6 +6,7 @@ export type Attribution = {
 }
 
 type Landing = Attribution & { expires: number; session: Session }
+type Link = Landing & { issuer: string }
 
 // Only carry placement and correlation fields across the navigation boundary.
 // Input, duration and item attributes describe the source view.
@@ -88,12 +89,44 @@ const ttl = 30 * 60_000
 type Session = ReturnType<typeof acquisition> & { id: string; until: number }
 const marker = /^#mx=([a-f0-9-]+)(?:\.test)?$/
 
-export function browserSession(endpoint: string, test = false) {
-  const prefix = "metrics:" + endpoint
-  const sessionKey = prefix + ":visit"
-  const deviceKey = prefix + ":device"
-  const pendingKey = prefix + ":handoff"
-  const linksKey = prefix + ":handoffs"
+function keys(endpoint: string, test: boolean) {
+  const prefix = "metrics:" + endpoint + (test ? ":test" : "")
+  return {
+    sessionKey: prefix + ":visit",
+    deviceKey: "metrics:" + endpoint + ":device",
+    pendingKey: prefix + ":handoff",
+    linksKey: prefix + ":handoffs",
+  }
+}
+
+export function endTabVisit(endpoint: string, test: boolean) {
+  const { sessionKey, pendingKey } = keys(endpoint, test)
+  write(sessionKey, undefined, true)
+  write(pendingKey, undefined, true)
+}
+
+// Account changes revoke this client's pending links in both environments.
+// Only an explicit forget clears the installation and other tabs' links.
+export function clearVisit(endpoint: string, issuer?: string) {
+  for (const test of [false, true]) {
+    endTabVisit(endpoint, test)
+    const { linksKey } = keys(endpoint, test)
+    if (!issuer) {
+      write(linksKey)
+      continue
+    }
+    const links = read<Link[]>(linksKey)
+    if (links?.some((link) => link.issuer === issuer)) {
+      const keep = links.filter((link) => link.issuer !== issuer)
+      write(linksKey, keep.length ? keep : undefined)
+    }
+  }
+  if (!issuer) write(keys(endpoint, false).deviceKey)
+}
+
+export function browserSession(endpoint: string, issuer: string, test = false, fresh = false) {
+  endTabVisit(endpoint, !test)
+  const { sessionKey, deviceKey, pendingKey, linksKey } = keys(endpoint, test)
   const device = read<string>(deviceKey)
   const deviceId = device && uuid.test(device) ? device : createDevice()
   function createDevice() {
@@ -104,7 +137,7 @@ export function browserSession(endpoint: string, test = false) {
   let lastCheck = 0
   let next: Landing | undefined
   const token = location.hash.match(marker)?.[1]
-  const links = () => (read<Landing[]>(linksKey) ?? []).filter((v) => v.expires > Date.now())
+  const links = () => (read<Link[]>(linksKey) ?? []).filter((v) => v.expires > Date.now())
   if (token && uuid.test(token)) {
     const pending = links()
     next = pending.find((v) => v.properties.click_id === token)
@@ -119,6 +152,11 @@ export function browserSession(endpoint: string, test = false) {
     next = read<Landing>(pendingKey, true)
   }
   write(pendingKey, undefined, true)
+  if (fresh) {
+    // A mode switch starts a visit even on a page with a valid click token.
+    next = undefined
+    write(sessionKey, undefined, true)
+  }
 
   function store(session: Session, now: number) {
     session.until = now + ttl
@@ -134,17 +172,9 @@ export function browserSession(endpoint: string, test = false) {
     return true
   }
 
-  function reset() {
-    current = undefined
-    next = undefined
-    write(sessionKey, undefined, true)
-    write(pendingKey, undefined, true)
-    write(linksKey)
-  }
   return {
     deviceId,
     touch,
-    reset,
     open(resource: Resource, resume = false) {
       const arrival: ReturnType<typeof acquisition> = resume
         ? {
@@ -194,16 +224,12 @@ export function browserSession(endpoint: string, test = false) {
       const data = { refs: attribution.refs, properties, expires: Date.now() + 60_000, session: current }
       if (newTab) {
         // Only a single-use click token enters the link. Its context stays on this origin.
-        if (!url.hash && write(linksKey, [...links().slice(-15), data]))
+        if (!url.hash && write(linksKey, [...links().slice(-15), { ...data, issuer }]))
           url.hash = "mx=" + data.properties.click_id + (test ? ".test" : "")
       } else {
         next = data
         write(pendingKey, data, true)
       }
-    },
-    forget() {
-      reset()
-      write(deviceKey)
     },
   }
 }

@@ -36,7 +36,12 @@ internal class Crashes(
             .put("headers", current.headers)
             .put("view", current.view)
             .put("resource", current.resource?.json())
-        marker.store(record.toString().toByteArray())
+        try {
+            marker.store(record.toString().toByteArray())
+        } catch (_: IOException) {
+            // Never recover a later process exit with an earlier session's context.
+            marker.delete()
+        }
     }
 
     override fun uncaughtException(thread: Thread, error: Throwable) {

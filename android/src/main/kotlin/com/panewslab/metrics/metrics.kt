@@ -24,6 +24,7 @@ class Metrics private constructor(
     private val application: Application,
     private val endpoint: URL,
     private val diagnostics: Boolean,
+    test: Boolean,
     private val userId: (() -> String?)?,
     private var source: String
 ) : Application.ActivityLifecycleCallbacks {
@@ -44,13 +45,24 @@ class Metrics private constructor(
             diagnostics: Boolean = false,
             source: String = "direct",
             userId: (() -> String?)? = null
+        ): Metrics = start(application, endpoint, diagnostics, null, source, userId)
+
+        @JvmStatic
+        fun start(
+            application: Application,
+            endpoint: String,
+            diagnostics: Boolean = false,
+            test: Boolean?,
+            source: String = "direct",
+            userId: (() -> String?)? = null
         ): Metrics {
             val url = URL(endpoint)
             require(url.protocol == "https" && url.host.isNotEmpty() && url.userInfo == null && url.query == null && url.ref == null)
             val id = url.path.substringAfterLast('/')
             require(UUID.fromString(id).toString().equals(id, ignoreCase = true))
             return synchronized(clients) {
-                clients.getOrPut(endpoint) { Metrics(application, url, diagnostics, userId, source) }
+                clients[endpoint]?.apply { if (test != null) setTestMode(test) }
+                    ?: Metrics(application, url, diagnostics, test ?: false, userId, source).also { clients[endpoint] = it }
             }
         }
     }
@@ -67,12 +79,12 @@ class Metrics private constructor(
     @Volatile private var stopped = false
 
     init {
-        serial.execute { write { initialize() } }
+        serial.execute { write { initialize(test) } }
         application.registerActivityLifecycleCallbacks(this)
     }
 
     @Suppress("DEPRECATION")
-    private fun initialize() {
+    private fun initialize(test: Boolean) {
         val host = endpoint.host + "-" + (endpoint.port.takeIf { it >= 0 } ?: endpoint.defaultPort)
         folder = File(application.noBackupFilesDir, "metrics/$host/" + endpoint.path.substringAfterLast('/'))
         folder.mkdirs()
@@ -87,7 +99,7 @@ class Metrics private constructor(
         val build = if (Build.VERSION.SDK_INT >= 28) pkg.longVersionCode else pkg.versionCode.toLong()
         val tablet = application.resources.configuration.smallestScreenWidthDp >= 600
         val environment = JSONObject()
-            .put("sdk_version", "1.13.0")
+            .put("sdk_version", "1.14.0")
             .put("app_version", pkg.versionName?.takeIf(scalar::matches))
             .put("app_build", build.toString())
             .put("os", "Android")
@@ -96,7 +108,12 @@ class Metrics private constructor(
             .put("device_type", if (tablet) "tablet" else "mobile")
             .put("diagnostics", crashes != null)
         val language = Locale.getDefault().toLanguageTag().takeIf { it.length in 2..24 } ?: "und"
-        session = Session(installationId, environment, language, outbox::append) { crashes?.update(it) }
+        session = Session(
+            installationId, environment, language,
+            emit = { headers, event -> write { outbox.append(headers, event) } },
+            remember = { crashes?.update(it) },
+            test = test
+        )
         session.start()
         outbox.flush()
     }
@@ -113,10 +130,13 @@ class Metrics private constructor(
         val time = now()
         synchronized(clients) {
             if (!stopped) serial.execute {
-                if (::session.isInitialized && !stopped) write { action(time) }
+                if (::session.isInitialized && !stopped) action(time)
             }
         }
     }
+
+    /** Change environment without replacing the endpoint or the crash monitor. */
+    fun setTestMode(enabled: Boolean) = capture { session.setTestMode(enabled, it) }
 
     /** Provides the per-install ID for a server-signed identity. */
     fun deviceId(callback: (String) -> Unit) {
@@ -162,7 +182,7 @@ class Metrics private constructor(
         if (!session.visibleScreen) return
         var initial = true
         heartbeat = serial.scheduleWithFixedDelay({
-            write { session.progress(now(), if (initial) "initial" else "heartbeat") }
+            session.progress(now(), if (initial) "initial" else "heartbeat")
             initial = false
         }, 1500, 30_000, TimeUnit.MILLISECONDS)
     }

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import { elapsed } from "../web/observe.ts"
-import { acquisition, browserSession } from "../web/session.ts"
+import { acquisition, browserSession, clearVisit } from "../web/session.ts"
 import { credentials, transport } from "../web/transport.ts"
 import { DAY, maxBytes, validPacket, type Envelope } from "../web/protocol.ts"
 import { exception, scriptFile } from "../web/diagnostics.ts"
@@ -30,6 +30,8 @@ test("a delayed diagnostic keeps only public stack locations and cannot invalida
   const view = { event_id: crypto.randomUUID(), event: "screen.opened", at: now }
   const accepts = (...events: unknown[]) => validPacket({ schema: 1, events }, now)
   assert.ok(accepts(e))
+  assert.ok(validPacket({ schema: 1, test: true, events: [e] }, now))
+  assert.ok(!validPacket({ schema: 1, test: "false", events: [view] }, now))
   assert.ok(!accepts({ ...view, at: e.at }))
   assert.ok(!accepts({ ...e, diagnostic: { ...d, message: ex.message } }))
   assert.ok(!accepts({ ...e, event: "diagnostic.crash" }))
@@ -96,7 +98,7 @@ test("session activity, first touch and one-use links survive cross-tab and SPA 
     Object.defineProperty(globalThis, key, { configurable: true, value: mock })
   const source = "https://metrics.test/source"
   const target = { type: "lesson", id: "7" }
-  const session = browserSession(source, true)
+  const session = browserSession(source, "seller", true)
   const { context: first } = session.open({ type: "page", id: "home" })
   const device = session.deviceId
   assert.ok(device)
@@ -104,13 +106,13 @@ test("session activity, first touch and one-use links survive cross-tab and SPA 
   function documentRef(referrer: string) {
     Object.assign(document, { referrer })
   }
-  const direct = browserSession(source)
+  const direct = browserSession(source, "buyer")
   assert.equal(direct.deviceId, device)
   const b = direct.open(target).context
   assert.notEqual(b.id, first.id)
   assert.equal(b.source, "direct")
   documentRef("https://www.bing.com/search")
-  const c = browserSession(source).open(target).context
+  const c = browserSession(source, "buyer").open(target).context
   assert.equal(c.source, "bing")
   assert.equal(new Set([first.id, b.id, c.id]).size, 3)
   documentRef("")
@@ -135,17 +137,35 @@ test("session activity, first touch and one-use links survive cross-tab and SPA 
     return { url, properties }
   })
   now += 1000
+  const handoff = new URL("https://example.test/lesson/7")
+  session.follow(handoff, { refs: { target }, properties: { click_id: crypto.randomUUID() } }, true)
+  const stale = new URL(handoff.pathname, handoff)
+  direct.open(target)
+  direct.follow(stale, { refs: { target }, properties: { click_id: crypto.randomUUID() } }, true)
+  assert.ok(stale.hash)
+  const preview = browserSession(source, "buyer", true, true)
+  preview.open(target)
+  clearVisit(source, "buyer")
+  location.href = stale.href
+  const other = browserSession(source, "other")
+  assert.equal(other.deviceId, device)
+  assert.equal(other.open(target).landing, undefined)
+  location.href = handoff.href
+  const switched = browserSession(source, "other", true, true).open(target)
+  assert.notEqual(switched.context.id, first.id)
+  assert.equal(switched.landing, undefined)
   for (const click of clicks.reverse()) {
     location.href = click.url.href
     assert.match(location.hash, /^#mx=.*\.test$/)
-    const result = browserSession(source).open(target)
+    assert.equal(browserSession(source, "buyer").open(target).landing, undefined)
+    const result = browserSession(source, "other", true).open(target)
     assert.equal(result.context.source, "google")
     assert.equal(result.context.id, first.id)
     assert.equal(result.arrival.source, "internal")
     assert.deepEqual(result.landing?.properties, click.properties)
     assert.equal(location.hash, "")
     location.href = click.url.href
-    assert.equal(browserSession(source).open(target).landing, undefined)
+    assert.equal(browserSession(source, "seller", true).open(target).landing, undefined)
   }
   const sameTab = new URL("https://example.test/lesson/7")
   session.follow(sameTab, { properties: clicks[0].properties, refs: { target } }, false)
@@ -165,6 +185,8 @@ test("session activity, first touch and one-use links survive cross-tab and SPA 
   assert.notEqual(resumed.context.id, later.context.id)
   assert.equal(resumed.context.source, "resume")
   assert.equal(resumed.context.dimensions.utm_source, undefined)
+  clearVisit(source)
+  assert.equal(storage.size, 0)
 })
 
 test("a slow account can bind the first unsent events without blocking exits or claiming anonymous visits", (t) => {

@@ -2,12 +2,14 @@
 
 Measure visits, screen time, product events and application failures across Web, iOS and Android. Use the same resource type and ID on each platform to follow one article, product or other object across clients.
 
-Create a separate source for each platform in Metrics. Use its HTTPS collection URL in place of the example below. Start with a test source to inspect incoming events before switching to the production URL. Client sources require no server key.
+Create one connection per app in Metrics. Use the same HTTPS endpoint in every build. Client sources require no server key.
+
+On first start, set `test` to `true` for development. The default is production. Starting an existing client again leaves its environment unchanged unless you explicitly pass `test`. Check the matching environment in Metrics. You can also call `setTestMode(true)` or `setTestMode(false)` on a running client. A change starts a new session and keeps the installation ID. Queued events and crash reports keep their original environment. The switch applies to this client, so supply the setting again at startup.
 
 ## Web
 
 ```sh
-npm install https://metrics.panewslab.com/sdk/v1.13.0.tgz
+npm install https://metrics.panewslab.com/sdk/v1.14.0.tgz
 ```
 
 ```js
@@ -15,13 +17,14 @@ import { start } from "@panewslab/metrics-browser"
 
 const metrics = start({
   endpoint: "https://metrics.example.org/api/collect/00000000-0000-4000-8000-000000000001",
+  test: true,
   appVersion: "2.4.1",
   errors: true,
   userId: () => window.currentUser?.id ?? null,
 })
 ```
 
-For a plain script, load [v1.13.0.js](https://metrics.panewslab.com/sdk/v1.13.0.js) with `defer` and call `window.MetricsV1.start`. The SDK starts the initial page automatically. Call `metrics?.navigate()` once after each client-side navigation has rendered.
+For a plain script, load [v1.14.0.js](https://metrics.panewslab.com/sdk/v1.14.0.js) with `defer` and call `window.MetricsV1.start`. The SDK starts the initial page automatically. Call `metrics?.navigate()` once after each client-side navigation has rendered.
 
 ```html
 <main data-metrics-page="42" data-metrics-type="product" data-metrics-title="Daypack">
@@ -43,7 +46,7 @@ Default page IDs use the origin and path. Query strings and fragments are exclud
 
 ## iOS
 
-Download the [Swift package](https://metrics.panewslab.com/sdk/swift/panewslab/metrics/1.13.0.zip), extract it and use **Add Local** in Xcode to link `Metrics`. The package requires iOS 13+ and Swift 5.9+. Some SwiftPM versions cannot resolve Git URLs with 64-character commit IDs.
+Download the [Swift package](https://metrics.panewslab.com/sdk/swift/panewslab/metrics/1.14.0.zip), extract it and use **Add Local** in Xcode to link `Metrics`. The package requires iOS 13+ and Swift 5.9+. Some SwiftPM versions cannot resolve Git URLs with 64-character commit IDs.
 
 For a versioned dependency in another Swift package, configure the registry in your package directory.
 
@@ -53,7 +56,7 @@ swift package-registry set --scope panewslab https://metrics.panewslab.com/sdk/s
 
 ```swift
 // In Package.swift, add to dependencies
-.package(id: "panewslab.metrics", exact: "1.13.0")
+.package(id: "panewslab.metrics", exact: "1.14.0")
 // In your target's dependencies
 .product(name: "Metrics", package: "panewslab.metrics")
 ```
@@ -65,7 +68,8 @@ import Metrics
 // Start once on the main actor.
 let metrics = Metrics.start(
     endpoint: URL(string: "https://metrics.example.org/api/collect/00000000-0000-4000-8000-000000000002")!,
-    diagnostics: true
+    diagnostics: true,
+    test: true
 )
 
 // When the screen appears
@@ -76,6 +80,8 @@ metrics.track("product.saved", resource: MetricsResource(type: "product", id: "4
 ```
 
 The iOS target links [PLCrashReporter](https://github.com/microsoft/plcrashreporter). It starts crash monitoring only when diagnostics are enabled. A debugger or another crash reporter may intercept the fault. Test crash recovery on an isolated build without an attached debugger.
+
+When upgrading to 1.14.0, iOS retries reports already queued for upload. It cannot recover a pending native crash from the previous reporter directory. To send that report, launch the previous build once before upgrading.
 
 ## Android
 
@@ -88,7 +94,7 @@ maven {
 }
 ```
 
-Add `implementation("com.panewslab:metrics-android:1.13.0")` to the app's dependencies. Requires Android API 23+.
+Add `implementation("com.panewslab:metrics-android:1.14.0")` to the app's dependencies. Requires Android API 23+.
 
 ```kotlin
 import com.panewslab.metrics.Metrics
@@ -98,7 +104,9 @@ import com.panewslab.metrics.Resource
 val metrics = Metrics.start(
     application = this,
     endpoint = "https://metrics.example.org/api/collect/00000000-0000-4000-8000-000000000003",
-    diagnostics = true
+    diagnostics = true,
+    // userId = { currentAccountId() },
+    test = true
 )
 
 // On screen entry
@@ -108,7 +116,7 @@ metrics.screen("42", label = "Daypack", type = "product")
 metrics.track("product.saved", resource = Resource("product", "42"))
 ```
 
-Crash capture chains to the previous uncaught exception handler. Android 11+ can also report system-recorded fatal ANRs and native crashes. Android 12+ can provide native stack frames. Trace availability depends on the OS.
+Omit `userId` for anonymous tracking. Kotlin also accepts a trailing lambda, for example `Metrics.start(application, endpoint, test = true) { currentAccountId() }`. Crash capture chains to the previous uncaught exception handler. Android 11+ can also report system-recorded fatal ANRs and native crashes. Android 12+ can provide native stack frames. Trace availability depends on the OS.
 
 ## Sessions and failures
 
