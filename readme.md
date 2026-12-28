@@ -1,0 +1,105 @@
+# Metrics SDKs
+
+Measure visits, screen time, product events and application failures across Web, iOS and Android. Use the same resource type and ID on each platform to follow one article, product or other object across clients.
+
+Create a separate source for each platform in Metrics. Use its HTTPS collection URL in place of the example below. Start with a test source to inspect incoming events before switching to the production URL. Client sources require no server key.
+
+## Web
+
+```sh
+npm install https://metrics.panewslab.com/sdk/v1.13.0.tgz
+```
+
+```js
+import { start } from "@panewslab/metrics-browser"
+
+const metrics = start({
+  endpoint: "https://metrics.example.org/api/collect/00000000-0000-4000-8000-000000000001",
+  appVersion: "2.4.1",
+  errors: true,
+  userId: () => window.currentUser?.id ?? null,
+})
+```
+
+For a plain script, load [v1.13.0.js](https://metrics.panewslab.com/sdk/v1.13.0.js) with `defer` and call `window.MetricsV1.start`. The SDK starts the initial page automatically. Call `metrics?.navigate()` once after each client-side navigation has rendered.
+
+```html
+<main data-metrics-page="42" data-metrics-type="product" data-metrics-title="Daypack">
+  <a
+    href="/products/73"
+    data-metrics-item="73"
+    data-metrics-item-type="product"
+    data-metrics-title="Trail shoes"
+    data-metrics-target="73"
+    data-metrics-type="product"
+    data-metrics-entry="related"
+    data-metrics-position="1"
+    >Trail shoes</a
+  >
+</main>
+```
+
+Default page IDs use the origin and path. Query strings and fragments are excluded from resource links. Return `undefined` from `resolve` to skip private routes. Use `pageTitle` or `data-metrics-title` only for public names. [Web options](web/index.d.ts) include custom resource resolution and signed identity.
+
+## iOS
+
+Add `https://github.com/panewslab/metrics-sdk.git` in Xcode under Package Dependencies. Select version `1.13.0` and link the `Metrics` product. Requires iOS 13+ and Swift 5.9+.
+
+```swift
+import Foundation
+import Metrics
+
+// Start once on the main actor.
+let metrics = Metrics.start(
+    endpoint: URL(string: "https://metrics.example.org/api/collect/00000000-0000-4000-8000-000000000002")!,
+    diagnostics: true
+)
+
+// In the screen's appearance handler
+metrics.screen("42", label: "Daypack", type: "product")
+metrics.track("product.saved", properties: ["position": 1])
+```
+
+The iOS target uses [PLCrashReporter](https://github.com/microsoft/plcrashreporter) when diagnostics are enabled. A debugger or another crash reporter may intercept the fault. Test crash recovery on an isolated build without an attached debugger.
+
+## Android
+
+Add the repository to `dependencyResolutionManagement.repositories` in `settings.gradle.kts`. Keep Maven Central enabled for the Kotlin standard library.
+
+```kotlin
+maven {
+    url = uri("https://metrics.panewslab.com/sdk/maven")
+    content { includeModule("com.panewslab", "metrics-android") }
+}
+```
+
+Add `implementation("com.panewslab:metrics-android:1.13.0")` to the app's dependencies. Requires Android API 23+.
+
+```kotlin
+import com.panewslab.metrics.Metrics
+
+// In Application.onCreate in the main app process
+val metrics = Metrics.start(
+    application = this,
+    endpoint = "https://metrics.example.org/api/collect/00000000-0000-4000-8000-000000000003",
+    diagnostics = true
+)
+
+// On screen entry
+metrics.screen("42", label = "Daypack", type = "product")
+metrics.track("product.saved", mapOf("position" to 1))
+```
+
+Crash capture chains to the previous uncaught exception handler. Android 11+ can also report system-recorded fatal ANRs and native crashes. Android 12+ can provide native stack frames. Trace availability depends on the OS.
+
+## Sessions and failures
+
+- Call `screen` on a new mobile screen. The next screen closes the previous one. Use `endScreen()` when leaving for an untracked surface. Background time is excluded. A cold launch, 30 minutes in the background, logout or an account switch starts a new foreground session.
+- Use `identify` when login state changes. For a signed source, get the installation ID from the SDK and have your server issue a short-lived proof for that installation and source. Keep signing keys on the server.
+- Call `captureException` with an optional stable code to report a handled error. Automatic reporting is opt-in. The SDK sends structured locations without exception messages. Preserve your build's source maps, dSYM files and R8 mappings for debugging.
+- Native crashes are recovered on the next launch. The original session, screen and build travel with the report. Mobile queues retry with the same event IDs. Regular events expire after one day and diagnostic packets after 30 days.
+- Start collection according to your app's privacy settings. Avoid personal data in labels and properties. To clear the installation and pending events, use `stop(true)` on Web and Android or `stop(forget: true)` on iOS.
+
+## Development
+
+Run `npm ci` and `npm run check` on Node 24.11+. Run `swift test` for the Swift core, and `gradle -p android testReleaseUnitTest lintRelease` with JDK 17+, Gradle 8.13 and Android SDK 35. Use `npm run release` on macOS with Xcode to build all packages and SHA-256 checksums under `dist/`.

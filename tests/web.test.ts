@@ -1,0 +1,301 @@
+import assert from "node:assert/strict"
+import test from "node:test"
+import { elapsed } from "../web/observe.ts"
+import { acquisition, browserSession } from "../web/session.ts"
+import { credentials, transport } from "../web/transport.ts"
+import { DAY, maxBytes, validPacket, type Envelope } from "../web/protocol.ts"
+import { exception, scriptFile } from "../web/diagnostics.ts"
+
+test("a delayed diagnostic keeps only public stack locations and cannot invalidate a view batch", async () => {
+  const ex = new TypeError("private customer input")
+  ex.stack = `TypeError: private customer input
+    at async join (https://example.org/private/a.js?token=private:1:2009)
+    at Proxy.z [as join] (https://example.org/b.js:2:7)
+    load@https://example.org/c.js#private:9:30
+    at chrome-extension://private/background.js:1:4`
+  const d = exception(ex, "promise")
+  assert.deepEqual(d.frames, [
+    { symbol: "join", file: "a.js", line: 1, column: 2009 },
+    { symbol: "Proxy.z", file: "b.js", line: 2, column: 7 },
+    { symbol: "load", file: "c.js", line: 9, column: 30 },
+  ])
+  assert.doesNotMatch(JSON.stringify(d), /private/)
+  assert.equal(
+    scriptFile("https://cdn.example/a/file.min.js/abcdef123456?token=private")?.file,
+    "file.min.js",
+  )
+  assert.equal(scriptFile("https://cdn.example/private/abcdef123456"), undefined)
+  const now = Date.now()
+  const e = { event_id: crypto.randomUUID(), event: "diagnostic.error", at: now - 2 * DAY, diagnostic: d }
+  const view = { event_id: crypto.randomUUID(), event: "screen.opened", at: now }
+  const accepts = (...events: unknown[]) => validPacket({ schema: 1, events }, now)
+  assert.ok(accepts(e))
+  assert.ok(!accepts({ ...view, at: e.at }))
+  assert.ok(!accepts({ ...e, diagnostic: { ...d, message: ex.message } }))
+  assert.ok(!accepts({ ...e, event: "diagnostic.crash" }))
+  assert.ok(!accepts(view, { ...e, at: now }))
+})
+
+test("visitor time excludes background intervals and caps idle activity", () => {
+  const clock = elapsed()
+  clock.update(0, 30000, true)
+  clock.update(41000, 30000, false)
+  clock.update(60000, 90000, true)
+  clock.update(64500, 90000, false)
+  assert.deepEqual(clock.values(), { visible_ms: 45500, active_ms: 34500 })
+})
+
+test("first touch records campaign codes, never a raw URL or a free-text search", () => {
+  const url = new URL(
+    "https://example.test/?utm_source=mail&utm_term=secret&utm_campaign=user%40email.test&query=private",
+  )
+  const entry = { type: "page", id: "home" }
+  const result = acquisition(url, "https://www.google.com/search?q=secret", entry)
+  assert.deepEqual(result, {
+    source: "google",
+    dimensions: { entry_type: "page", entry_id: "home", utm_source: "mail", utm_rejected: true },
+    entry,
+  })
+  assert.equal(acquisition(url, "https://google.com.untrusted.test", entry).source, "referral")
+  const tagged = new URL("https://example.test/?utm_source=a&utm_source=b&utm_campaign=春季.1")
+  const social = acquisition(tagged, "https://t.co/ignored", entry)
+  assert.equal(social.source, "x")
+  assert.equal(social.dimensions.utm_source, undefined)
+  assert.equal(social.dimensions.utm_campaign, "春季.1")
+  assert.equal(social.dimensions.utm_rejected, true)
+  assert.equal(acquisition(tagged, "https://example.test/p", entry).source, "internal")
+})
+
+test("session activity, first touch and one-use links survive cross-tab and SPA navigation", (t) => {
+  let now = Date.now()
+  t.mock.method(Date, "now", () => now)
+  for (const key of ["location", "document", "history", "localStorage", "sessionStorage"]) {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, key)
+    t.after(() => {
+      if (previous) Object.defineProperty(globalThis, key, previous)
+      else Reflect.deleteProperty(globalThis, key)
+    })
+  }
+  const storage = new Map<string, string>()
+  const mock = {
+    getItem: (k: string) => storage.get(k),
+    setItem: (k: string, v: string) => storage.set(k, v),
+    removeItem: (k: string) => storage.delete(k),
+  }
+  const location = new URL("https://example.test/home")
+  Object.assign(globalThis, {
+    location,
+    document: { referrer: "https://www.google.com/" },
+    history: {
+      replaceState() {
+        location.hash = ""
+      },
+    },
+  })
+  for (const key of ["sessionStorage", "localStorage"])
+    Object.defineProperty(globalThis, key, { configurable: true, value: mock })
+  const source = "https://metrics.test/source"
+  const target = { type: "lesson", id: "7" }
+  const session = browserSession(source, true)
+  const { context: first } = session.open({ type: "page", id: "home" })
+  const device = session.deviceId
+  assert.ok(device)
+  documentRef("")
+  function documentRef(referrer: string) {
+    Object.assign(document, { referrer })
+  }
+  const direct = browserSession(source)
+  assert.equal(direct.deviceId, device)
+  const b = direct.open(target).context
+  assert.notEqual(b.id, first.id)
+  assert.equal(b.source, "direct")
+  documentRef("https://www.bing.com/search")
+  const c = browserSession(source).open(target).context
+  assert.equal(c.source, "bing")
+  assert.equal(new Set([first.id, b.id, c.id]).size, 3)
+  documentRef("")
+  now += 30 * 60000 - 500
+  const clicks = ["red", "blue"].map((creative) => {
+    const url = new URL("https://example.test/lesson/7")
+    const properties = { click_id: crypto.randomUUID(), creative_id: creative, entry: "sidebar", position: 2 }
+    session.follow(
+      url,
+      {
+        properties: {
+          ...properties,
+          first_input: "pointerdown",
+          interacted: true,
+          active_ms: 2300,
+          invoice: "17",
+        },
+        refs: { target },
+      },
+      true,
+    )
+    return { url, properties }
+  })
+  now += 1000
+  for (const click of clicks.reverse()) {
+    location.href = click.url.href
+    assert.match(location.hash, /^#mx=.*\.test$/)
+    const result = browserSession(source).open(target)
+    assert.equal(result.context.source, "google")
+    assert.equal(result.context.id, first.id)
+    assert.equal(result.arrival.source, "internal")
+    assert.deepEqual(result.landing?.properties, click.properties)
+    assert.equal(location.hash, "")
+    location.href = click.url.href
+    assert.equal(browserSession(source).open(target).landing, undefined)
+  }
+  const sameTab = new URL("https://example.test/lesson/7")
+  session.follow(sameTab, { properties: clicks[0].properties, refs: { target } }, false)
+  location.search = "?utm_source=mail"
+  const redirected = session.open({ ...target, id: "8" })
+  assert.equal(redirected.landing, undefined)
+  assert.equal(redirected.context.id, first.id)
+  assert.equal(redirected.arrival.dimensions.utm_source, "mail")
+  assert.equal(redirected.context.dimensions.utm_source, undefined)
+  now += 30 * 60000
+  const later = session.open(target)
+  assert.notEqual(later.context.id, first.id)
+  assert.equal(later.context.dimensions.utm_source, "mail")
+  assert.equal(later.context.source, "internal")
+  now += 30 * 60000
+  const resumed = session.open(target, true)
+  assert.notEqual(resumed.context.id, later.context.id)
+  assert.equal(resumed.context.source, "resume")
+  assert.equal(resumed.context.dimensions.utm_source, undefined)
+})
+
+test("a slow account can bind the first unsent events without blocking exits or claiming anonymous visits", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] })
+  const ids: (string | undefined)[] = []
+  t.mock.method(globalThis, "fetch", (_url: unknown, init: RequestInit) => {
+    ids.push(JSON.parse(String(init.body)).actor_id)
+    return Promise.resolve(new Response(null, { status: 202 }))
+  })
+  let identity = credentials(undefined, undefined)
+  const sink = transport("https://events.test/", { schema: 1 }, new AbortController().signal, () =>
+    identity(),
+  )
+  const add = () => sink.add({ event_id: crypto.randomUUID(), event: "screen.opened", at: Date.now() })
+  add()
+  t.mock.timers.tick(1500)
+  assert.equal(ids.length, 0)
+  identity = credentials("returning", undefined)
+  t.mock.timers.tick(3500)
+  identity = credentials(null, undefined)
+  add()
+  t.mock.timers.tick(1500)
+  identity = credentials(undefined, undefined)
+  add()
+  sink.flush()
+  assert.deepEqual(ids, ["returning", undefined, undefined])
+})
+
+test("batches respect packet limits, retry identical event IDs, and never send credentials", async (t) => {
+  const calls: string[] = []
+  const original = globalThis.fetch
+  t.after(() => {
+    globalThis.fetch = original
+  })
+  globalThis.fetch = async (_input, init) => {
+    assert.equal(init?.credentials, "omit")
+    assert.equal(init?.referrerPolicy, "no-referrer")
+    assert.equal(init?.keepalive, true)
+    assert.match(new Headers(init?.headers).get("Content-Type")!, /^text\/plain/)
+    calls.push(String(init?.body))
+    return new Response(null, { status: calls.length === 1 ? 429 : 422, headers: { "Retry-After": "0.01" } })
+  }
+  const controller = new AbortController()
+  const sink = transport(
+    "https://metrics.test/source",
+    {
+      schema: 1,
+      session_id: crypto.randomUUID(),
+      client: "Web",
+      language: "zh",
+      source: "direct",
+    },
+    controller.signal,
+  )
+  const large = Object.fromEntries(Array.from({ length: 24 }, (_, i) => ["field" + i, "文".repeat(128)]))
+  for (let i = 0; i < 30; i++) {
+    sink.add({
+      event_id: crypto.randomUUID(),
+      view_id: crypto.randomUUID(),
+      at: Date.now(),
+      event: "opened",
+      resource: { type: "lesson", id: "7" },
+      properties: i < 9 ? large : {},
+    })
+  }
+  sink.flush()
+  const requestCount = calls.length
+  await new Promise((resolve) => setTimeout(resolve, 60))
+  assert.equal(calls.length, requestCount + 1)
+  assert.equal(calls.pop(), calls[0])
+  const events = calls.flatMap((body) => {
+    assert.ok(Buffer.byteLength(body) <= maxBytes)
+    const packet = JSON.parse(body) as Envelope
+    assert.ok(validPacket(packet, Date.now()))
+    return packet.events
+  })
+  assert.equal(new Set(events.map((e) => e.event_id)).size, 30)
+  controller.abort()
+})
+
+test("a stalled signer stays anonymous, reports the reason and recovers on later events", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1700000000000 })
+  const id = "user-9",
+    device = crypto.randomUUID()
+  const proof = { id, expires: Date.now() + 600000, signature: "s".repeat(86) }
+  const calls: Envelope[] = []
+  t.mock.method(globalThis, "fetch", (_url: unknown, init: RequestInit) => {
+    calls.push(JSON.parse(String(init.body)))
+    return Promise.resolve(new Response(null, { status: 202 }))
+  })
+  let attempts = 0
+  const lookup = credentials(id, device, async () => {
+    if (++attempts === 1) return new Promise<never>(() => {})
+    if (attempts === 2) return { ...proof, id: "other" }
+    if (attempts === 3) throw Error("not for telemetry")
+    return proof
+  })
+  const sink = transport(
+    "https://events.test/",
+    { schema: 1, device_id: device },
+    new AbortController().signal,
+    lookup,
+    () => sink.add({ event_id: crypto.randomUUID(), at: Date.now(), event: "view.progress" }),
+  )
+  const report = () => {
+    sink.add({ event_id: crypto.randomUUID(), at: Date.now(), event: "product.opened" })
+    sink.flush()
+  }
+  const settle = () => new Promise<void>((resolve) => setImmediate(resolve))
+  sink.add({ event_id: crypto.randomUUID(), at: Date.now(), event: "product.opened" })
+  t.mock.timers.tick(1500)
+  assert.equal(calls.length, 0)
+  t.mock.timers.tick(3500)
+  assert.deepEqual(
+    calls[0].events.map((e) => e.event),
+    ["product.opened", "view.progress"],
+  )
+  t.mock.timers.tick(5000)
+  await settle()
+  report()
+  for (let i = 0; i < 3; i++) {
+    t.mock.timers.tick(30000)
+    lookup()
+    await settle()
+    report()
+  }
+  assert.deepEqual(
+    calls.map((c) => c.identity_status),
+    ["sign_pending", "sign_timeout", "sign_mismatch", "sign_failed", undefined],
+  )
+  assert.ok(calls.slice(0, 4).every((c) => !c.actor_id && !c.proof))
+  assert.deepEqual(calls.at(-1)?.proof, proof)
+  assert.ok(calls.every((c) => validPacket(c, Date.now())))
+})

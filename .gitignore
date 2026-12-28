@@ -1,0 +1,12 @@
+node_modules/
+dist/
+.build/
+.swiftpm/
+Package.resolved
+android/.gradle/
+android/.kotlin/
+android/build/
+android/local.properties
+*.log
+*.tsbuildinfo
+.DS_Store

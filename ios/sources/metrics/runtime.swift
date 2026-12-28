@@ -1,0 +1,127 @@
+import Foundation
+
+struct Configuration: Sendable {
+  let endpoint: URL
+  let diagnostics: Bool
+  let language: String
+  let environment: [String: MetricValue]
+}
+
+final class Runtime: @unchecked Sendable {
+  static let queue = DispatchQueue(label: "com.panewslab.metrics", qos: .utility)
+  let sender: Sender
+  private var folder: URL?
+  private var heartbeat: DispatchSourceTimer?
+  private var outbox: Outbox?
+  private var install: UUID?
+  private var session: Session?
+  #if canImport(MetricsCrashes)
+    private var crashes: CrashMonitor?
+  #endif
+
+  init(_ configuration: Configuration) {
+    sender = Sender(endpoint: configuration.endpoint)
+    Self.queue.async { [self] in
+      do { try start(configuration) } catch { NSLog("Metrics could not open local storage") }
+    }
+  }
+
+  private func start(_ configuration: Configuration) throws {
+    let manager = FileManager.default
+    let host = configuration.endpoint.host! + "-" + String(configuration.endpoint.port ?? 443)
+    var dir = try manager.url(
+      for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true
+    )
+    .appendingPathComponent("metrics", isDirectory: true)
+    .appendingPathComponent(host, isDirectory: true)
+    .appendingPathComponent(configuration.endpoint.lastPathComponent, isDirectory: true)
+    folder = dir
+    try manager.createDirectory(at: dir, withIntermediateDirectories: true)
+    #if os(iOS)
+      var flags = URLResourceValues()
+      flags.isExcludedFromBackup = true
+      try dir.setResourceValues(flags)
+    #endif
+    let path = dir.appendingPathComponent("installation")
+    let device: UUID
+    if manager.fileExists(atPath: path.path) {
+      device = try JSONDecoder().decode(UUID.self, from: Data(contentsOf: path))
+    } else {
+      device = UUID()
+      try JSONEncoder().encode(device).write(to: path, options: .atomic)
+    }
+    install = device
+    let box = try Outbox(folder: dir, queue: Self.queue, post: sender.post)
+    outbox = box
+    var dimensions = configuration.environment
+    var remember: Session.Remember = { _ in }
+    #if canImport(MetricsCrashes)
+      if configuration.diagnostics {
+        crashes = CrashMonitor.enable(folder: dir, installation: device, outbox: box)
+        if let crashes { remember = { crashes.remember($0) } }
+      }
+      dimensions["diagnostics"] = .boolean(crashes != nil)
+    #else
+      dimensions["diagnostics"] = false
+    #endif
+    let headers = Headers(
+      device_id: device, language: configuration.language, dimensions: dimensions)
+    session = Session(
+      headers: headers,
+      emit: { headers, event in
+        do { try box.append(headers, event) } catch { NSLog("Metrics could not save a packet") }
+      }, remember: remember)
+    session?.snapshot(.now)
+    box.flush()
+  }
+
+  func submit(_ action: @escaping @Sendable (Session, Instant) -> Void) {
+    let time = Instant.now
+    Self.queue.async { [self] in
+      guard let session else { return }
+      action(session, time)
+    }
+  }
+
+  func deviceID(_ callback: @escaping @MainActor @Sendable (String) -> Void) {
+    Self.queue.async { [self] in
+      guard let install else { return }
+      DispatchQueue.main.async { callback(install.uuidString) }
+    }
+  }
+
+  func schedule() {
+    heartbeat?.cancel()
+    heartbeat = nil
+    guard let session, session.visibleScreen else { return }
+    let timer = DispatchSource.makeTimerSource(queue: Self.queue)
+    var initial = true
+    timer.schedule(
+      deadline: .now() + .milliseconds(1500), repeating: .seconds(30), leeway: .milliseconds(300))
+    timer.setEventHandler {
+      session.progress(.now, reason: initial ? "initial" : "heartbeat")
+      initial = false
+    }
+    heartbeat = timer
+    timer.resume()
+  }
+
+  func flush() {
+    Self.queue.async { [self] in outbox?.flush() }
+  }
+
+  func stop(forget: Bool) {
+    Self.queue.async { [self] in
+      heartbeat?.cancel()
+      heartbeat = nil
+      session = nil
+      #if canImport(MetricsCrashes)
+        crashes?.remember(nil)
+      #endif
+      outbox?.close()
+      sender.cancel()
+      install = nil
+      if forget, let folder { try? FileManager.default.removeItem(at: folder) }
+    }
+  }
+}
