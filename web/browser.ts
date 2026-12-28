@@ -107,7 +107,8 @@ export function start(options: Options): Client | undefined {
 function create(options: Options) {
   let session: ReturnType<typeof browserSession> | undefined
   let test = options.test ?? false
-  let switched = false
+  const issuer = crypto.randomUUID()
+  let fresh = false
   let binding = options.userId
   let user: ReturnType<typeof userId>
   let account: ReturnType<typeof credentials>
@@ -142,8 +143,8 @@ function create(options: Options) {
   }
   function openPage(resource: Resource, reason?: string, input?: string) {
     if (!session) {
-      session = browserSession(options.endpoint, test, switched)
-      switched = false
+      session = browserSession(options.endpoint, issuer, test, fresh)
+      fresh = false
       bindAccount(session.deviceId)
     }
     const visit = session
@@ -467,7 +468,9 @@ function create(options: Options) {
     const switching = typeof user === "string"
     if (switching) {
       page?.close(id ? "switch" : "logout")
-      session?.reset()
+      clearVisit(options.endpoint, issuer)
+      session = undefined
+      fresh = true
     } else if (user !== undefined || args.length) {
       // null is an anonymous visit. An unresolved startup getter can still
       // bind its first unsent batch, never an already delivered event.
@@ -526,7 +529,7 @@ function create(options: Options) {
       endTabVisit(options.endpoint, test)
       session = undefined
       test = enabled
-      switched = true
+      fresh = true
       navigate()
     },
     navigate,

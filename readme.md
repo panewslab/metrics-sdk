@@ -81,6 +81,8 @@ metrics.track("product.saved", resource: MetricsResource(type: "product", id: "4
 
 The iOS target links [PLCrashReporter](https://github.com/microsoft/plcrashreporter). It starts crash monitoring only when diagnostics are enabled. A debugger or another crash reporter may intercept the fault. Test crash recovery on an isolated build without an attached debugger.
 
+When upgrading to 1.14.0, iOS retries reports already queued for upload. It cannot recover a pending native crash from the previous reporter directory. To send that report, launch the previous build once before upgrading.
+
 ## Android
 
 Add the repository to `dependencyResolutionManagement.repositories` in `settings.gradle.kts`. Keep Maven Central enabled for the Kotlin standard library.
