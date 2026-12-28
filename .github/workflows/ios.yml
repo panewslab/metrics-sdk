@@ -1,0 +1,37 @@
+name: Apple platforms
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - Package.swift
+      - ios/**
+      - .github/workflows/ios.yml
+  pull_request:
+    paths:
+      - Package.swift
+      - ios/**
+      - .github/workflows/ios.yml
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test the distributable Swift package
+        run: |
+          git archive --format=zip --prefix=metrics-ios/ --output="$RUNNER_TEMP/package.zip" HEAD Package.swift ios
+          unzip -q "$RUNNER_TEMP/package.zip" -d "$RUNNER_TEMP"
+          cd "$RUNNER_TEMP/metrics-ios"
+          swift test
+          device=$(xcrun simctl list devices available -j | jq -er '
+            [.devices | to_entries[] | select(.key | contains(".iOS-")) | .value[]
+             | select(.name | startswith("iPhone"))][0].udid')
+          xcodebuild -scheme Metrics -destination "platform=iOS Simulator,id=$device" test
+          xcodebuild -scheme Metrics -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build
