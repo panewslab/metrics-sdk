@@ -94,7 +94,10 @@ export function start(options: Options): Client | undefined {
     previous?.stop(true)
     return
   }
-  if (previous) return previous
+  if (previous) {
+    previous.setTestMode(options.test ?? false)
+    return previous
+  }
   const client = create(options)
   clients.set(options.endpoint, client)
   return client
@@ -102,6 +105,7 @@ export function start(options: Options): Client | undefined {
 
 function create(options: Options) {
   let session: ReturnType<typeof browserSession> | undefined
+  let test = options.test ?? false
   let binding = options.userId
   let user: ReturnType<typeof userId>
   let account: ReturnType<typeof credentials>
@@ -136,7 +140,7 @@ function create(options: Options) {
   }
   function openPage(resource: Resource, reason?: string, input?: string) {
     if (!session) {
-      session = browserSession(options.endpoint, options.test)
+      session = browserSession(options.endpoint, test)
       bindAccount(session.deviceId)
     }
     const visit = session
@@ -146,6 +150,7 @@ function create(options: Options) {
       options.endpoint,
       {
         schema: 1,
+        ...(test && { test }),
         session_id: context.id,
         device_id: visit.deviceId,
         client: "Web",
@@ -153,7 +158,7 @@ function create(options: Options) {
         source: context.source,
         dimensions: {
           ...context.dimensions,
-          sdk_version: "1.13.0",
+          sdk_version: "1.14.0",
           ...(options.errors && { diagnostics: true }),
           ...(options.appVersion && scalar.test(options.appVersion) && { app_version: options.appVersion }),
         },
@@ -511,6 +516,14 @@ function create(options: Options) {
   window.addEventListener("popstate", navigate, { signal })
   navigate()
   return {
+    setTestMode(enabled: boolean) {
+      if (signal.aborted || test === enabled) return
+      page?.close("environment")
+      page = undefined
+      session = undefined
+      test = enabled
+      navigate()
+    },
     navigate,
     click: (href: string, newTab: boolean, item?: Item) => page?.click(href, newTab, item) ?? href,
     track(event: string, properties?: Dimensions, item?: Item) {

@@ -24,6 +24,7 @@ class Metrics private constructor(
     private val application: Application,
     private val endpoint: URL,
     private val diagnostics: Boolean,
+    test: Boolean,
     private val userId: (() -> String?)?,
     private var source: String
 ) : Application.ActivityLifecycleCallbacks {
@@ -43,6 +44,7 @@ class Metrics private constructor(
             endpoint: String,
             diagnostics: Boolean = false,
             source: String = "direct",
+            test: Boolean = false,
             userId: (() -> String?)? = null
         ): Metrics {
             val url = URL(endpoint)
@@ -50,7 +52,8 @@ class Metrics private constructor(
             val id = url.path.substringAfterLast('/')
             require(UUID.fromString(id).toString().equals(id, ignoreCase = true))
             return synchronized(clients) {
-                clients.getOrPut(endpoint) { Metrics(application, url, diagnostics, userId, source) }
+                clients[endpoint]?.apply { setTestMode(test) }
+                    ?: Metrics(application, url, diagnostics, test, userId, source).also { clients[endpoint] = it }
             }
         }
     }
@@ -67,12 +70,12 @@ class Metrics private constructor(
     @Volatile private var stopped = false
 
     init {
-        serial.execute { write { initialize() } }
+        serial.execute { write { initialize(test) } }
         application.registerActivityLifecycleCallbacks(this)
     }
 
     @Suppress("DEPRECATION")
-    private fun initialize() {
+    private fun initialize(test: Boolean) {
         val host = endpoint.host + "-" + (endpoint.port.takeIf { it >= 0 } ?: endpoint.defaultPort)
         folder = File(application.noBackupFilesDir, "metrics/$host/" + endpoint.path.substringAfterLast('/'))
         folder.mkdirs()
@@ -87,7 +90,7 @@ class Metrics private constructor(
         val build = if (Build.VERSION.SDK_INT >= 28) pkg.longVersionCode else pkg.versionCode.toLong()
         val tablet = application.resources.configuration.smallestScreenWidthDp >= 600
         val environment = JSONObject()
-            .put("sdk_version", "1.13.0")
+            .put("sdk_version", "1.14.0")
             .put("app_version", pkg.versionName?.takeIf(scalar::matches))
             .put("app_build", build.toString())
             .put("os", "Android")
@@ -96,7 +99,7 @@ class Metrics private constructor(
             .put("device_type", if (tablet) "tablet" else "mobile")
             .put("diagnostics", crashes != null)
         val language = Locale.getDefault().toLanguageTag().takeIf { it.length in 2..24 } ?: "und"
-        session = Session(installationId, environment, language, outbox::append) { crashes?.update(it) }
+        session = Session(installationId, environment, language, outbox::append, { crashes?.update(it) }, test)
         session.start()
         outbox.flush()
     }
@@ -117,6 +120,9 @@ class Metrics private constructor(
             }
         }
     }
+
+    /** Change environment without replacing the endpoint or the crash monitor. */
+    fun setTestMode(enabled: Boolean) = capture { session.setTestMode(enabled, it) }
 
     /** Provides the per-install ID for a server-signed identity. */
     fun deviceId(callback: (String) -> Unit) {

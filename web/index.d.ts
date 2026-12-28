@@ -18,6 +18,7 @@ export type Options = {
   /** Return a public page name. Avoid personal data and search terms. */
   pageTitle?: (resource: Resource) => string | undefined
   item?: (element: HTMLElement) => Item | undefined
+  /** Send to the test environment of this endpoint. Defaults to production. */
   test?: boolean
   userId?: Binding
   sign?: Sign
@@ -29,6 +30,8 @@ export type Options = {
   errors?: boolean
 }
 export type Client = {
+  /** Start a fresh visit when changing environments. */
+  setTestMode(enabled: boolean): void
   navigate(): void
   click(href: string, newTab: boolean, item?: Item): string
   track(event: string, properties?: Dimensions, item?: Item): void

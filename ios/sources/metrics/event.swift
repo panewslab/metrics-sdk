@@ -112,6 +112,7 @@ struct Diagnostic: Codable, Sendable {
 
 struct Headers: Codable, Equatable {
   var schema = 1
+  var test: Bool?
   let device_id: UUID
   var session_id: UUID?
   var actor_id: String?

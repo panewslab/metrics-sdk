@@ -85,7 +85,7 @@ function write(key: string, value?: unknown, tab = false) {
 }
 
 const ttl = 30 * 60_000
-type Session = ReturnType<typeof acquisition> & { id: string; until: number }
+type Session = ReturnType<typeof acquisition> & { id: string; until: number; test?: boolean }
 const marker = /^#mx=([a-f0-9-]+)(?:\.test)?$/
 
 export function browserSession(endpoint: string, test = false) {
@@ -107,7 +107,7 @@ export function browserSession(endpoint: string, test = false) {
   const links = () => (read<Landing[]>(linksKey) ?? []).filter((v) => v.expires > Date.now())
   if (token && uuid.test(token)) {
     const pending = links()
-    next = pending.find((v) => v.properties.click_id === token)
+    next = pending.find((v) => !!v.session.test === test && v.properties.click_id === token)
     if (next) {
       write(
         linksKey,
@@ -157,6 +157,7 @@ export function browserSession(endpoint: string, test = false) {
       const target = next?.refs.target
       const landing =
         next &&
+        !!next.session.test === test &&
         next.expires > now &&
         target?.type === resource.type &&
         target.id === resource.id &&
@@ -172,10 +173,11 @@ export function browserSession(endpoint: string, test = false) {
       const continuing = type === "reload" || type === "back_forward" || arrival.source === "internal"
       const previous = landing?.session ?? current ?? (continuing && read<Session>(sessionKey, true))
       current =
-        previous && previous.until > now
+        previous && !!previous.test === test && previous.until > now
           ? previous
           : {
               ...arrival,
+              test,
               id: crypto.randomUUID(),
               until: 0,
             }

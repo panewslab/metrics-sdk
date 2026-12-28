@@ -34,6 +34,13 @@ class ClientTest {
         assertEquals(120, end.second.getJSONObject("properties").getInt("visible_ms"))
         assertEquals(opening.second.getString("view_id"), end.second.getString("view_id"))
         assertFalse(starts.last().first.has("actor_id"))
+
+        session.setTestMode(true, at(1_810_211))
+        session.setTestMode(true, at(1_810_212))
+        val boundary = rows.takeLast(3)
+        assertEquals(listOf("view.progress", "app.started", "screen.opened"), boundary.map { it.second.getString("event") })
+        assertEquals(listOf(false, true, true), boundary.map { it.first.optBoolean("test") })
+        assertNotEquals(boundary.first().first.getString("session_id"), boundary.last().first.getString("session_id"))
     }
 
     @Test fun retryAfterRestartKeepsIdsAndIsolatesCrashes() {
@@ -42,7 +49,7 @@ class ClientTest {
         val attempts = LinkedBlockingQueue<ByteArray>()
         val now = System.currentTimeMillis()
         val headers = JSONObject().put("schema", 1).put("session_id", uuid()).toString()
-        val incident = Snapshot(headers, uuid(), Resource("screen", "detail"))
+        val incident = Snapshot(JSONObject(headers).put("test", true).toString(), uuid(), Resource("screen", "detail"))
         val details = throwableInfo(IllegalStateException("private input"), "uncaught")
         fun consume() = attempts.poll(5, TimeUnit.SECONDS)!!
         fun open(status: Int) = Outbox(folder, capture, Executors.newSingleThreadExecutor(), { attempts.add(it); status })
@@ -51,7 +58,7 @@ class ClientTest {
             capture.submit {
                 first.append(headers, event("app.started", now))
                 first.append(headers, event("screen.opened", now))
-                first.append(headers, incident.failure(now, details))
+                first.append(incident.headers, incident.failure(now, details))
                 first.flush()
             }.get()
             val sent = consume()
@@ -61,7 +68,9 @@ class ClientTest {
             try {
                 capture.submit { second.flush() }.get()
                 assertArrayEquals(sent, consume())
-                val events = JSONObject(String(consume())).getJSONArray("events")
+                val packet = JSONObject(String(consume()))
+                assertTrue(packet.getBoolean("test"))
+                val events = packet.getJSONArray("events")
                 assertEquals(1, events.length())
                 val crash = events.getJSONObject(0)
                 assertEquals("diagnostic.crash", crash.getString("event"))

@@ -30,6 +30,8 @@ test("a delayed diagnostic keeps only public stack locations and cannot invalida
   const view = { event_id: crypto.randomUUID(), event: "screen.opened", at: now }
   const accepts = (...events: unknown[]) => validPacket({ schema: 1, events }, now)
   assert.ok(accepts(e))
+  assert.ok(validPacket({ schema: 1, test: true, events: [e] }, now))
+  assert.ok(!validPacket({ schema: 1, test: "false", events: [view] }, now))
   assert.ok(!accepts({ ...view, at: e.at }))
   assert.ok(!accepts({ ...e, diagnostic: { ...d, message: ex.message } }))
   assert.ok(!accepts({ ...e, event: "diagnostic.crash" }))
@@ -138,14 +140,15 @@ test("session activity, first touch and one-use links survive cross-tab and SPA 
   for (const click of clicks.reverse()) {
     location.href = click.url.href
     assert.match(location.hash, /^#mx=.*\.test$/)
-    const result = browserSession(source).open(target)
+    assert.equal(browserSession(source).open(target).landing, undefined)
+    const result = browserSession(source, true).open(target)
     assert.equal(result.context.source, "google")
     assert.equal(result.context.id, first.id)
     assert.equal(result.arrival.source, "internal")
     assert.deepEqual(result.landing?.properties, click.properties)
     assert.equal(location.hash, "")
     location.href = click.url.href
-    assert.equal(browserSession(source).open(target).landing, undefined)
+    assert.equal(browserSession(source, true).open(target).landing, undefined)
   }
   const sameTab = new URL("https://example.test/lesson/7")
   session.follow(sameTab, { properties: clicks[0].properties, refs: { target } }, false)

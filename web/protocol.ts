@@ -62,6 +62,7 @@ export type InputEvent = {
 }
 export type Envelope = {
   schema: 1
+  test?: boolean
   session_id?: string
   device_id?: string
   actor_id?: string
@@ -152,6 +153,7 @@ export function validPacket(raw: unknown, now: number): raw is Envelope {
   return (
     known(b, [
       "schema",
+      "test",
       "session_id",
       "device_id",
       "actor_id",
@@ -164,6 +166,7 @@ export function validPacket(raw: unknown, now: number): raw is Envelope {
       "dimensions",
     ]) &&
     b.schema === 1 &&
+    (b.test === undefined || typeof b.test === "boolean") &&
     (b.session_id === undefined || match(b.session_id, uuid)) &&
     (b.device_id === undefined || match(b.device_id, uuid)) &&
     (b.proof === undefined || (!!b.device_id && !b.actor_id && validProof(b.proof))) &&
