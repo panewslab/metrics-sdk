@@ -104,12 +104,12 @@ export function endTabVisit(endpoint: string, test: boolean) {
   write(pendingKey, undefined, true)
 }
 
-export function clearVisit(endpoint: string, forgetDevice = false) {
+export function clearVisit(endpoint: string) {
   for (const test of [false, true]) {
     endTabVisit(endpoint, test)
     write(keys(endpoint, test).linksKey)
   }
-  if (forgetDevice) write(keys(endpoint, false).deviceKey)
+  write(keys(endpoint, false).deviceKey)
 }
 
 export function browserSession(endpoint: string, test = false, fresh = false) {
@@ -163,7 +163,8 @@ export function browserSession(endpoint: string, test = false, fresh = false) {
   function reset() {
     current = undefined
     next = undefined
-    clearVisit(endpoint)
+    endTabVisit(endpoint, test)
+    write(linksKey)
   }
   return {
     deviceId,

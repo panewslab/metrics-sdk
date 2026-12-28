@@ -44,16 +44,25 @@ class Metrics private constructor(
             endpoint: String,
             diagnostics: Boolean = false,
             source: String = "direct",
-            userId: (() -> String?)? = null,
-            test: Boolean = false
+            userId: (() -> String?)? = null
+        ): Metrics = start(application, endpoint, diagnostics, null, source, userId)
+
+        @JvmStatic
+        fun start(
+            application: Application,
+            endpoint: String,
+            diagnostics: Boolean = false,
+            test: Boolean?,
+            source: String = "direct",
+            userId: (() -> String?)? = null
         ): Metrics {
             val url = URL(endpoint)
             require(url.protocol == "https" && url.host.isNotEmpty() && url.userInfo == null && url.query == null && url.ref == null)
             val id = url.path.substringAfterLast('/')
             require(UUID.fromString(id).toString().equals(id, ignoreCase = true))
             return synchronized(clients) {
-                clients[endpoint]?.apply { setTestMode(test) }
-                    ?: Metrics(application, url, diagnostics, test, userId, source).also { clients[endpoint] = it }
+                clients[endpoint]?.apply { if (test != null) setTestMode(test) }
+                    ?: Metrics(application, url, diagnostics, test ?: false, userId, source).also { clients[endpoint] = it }
             }
         }
     }

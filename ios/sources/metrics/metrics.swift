@@ -15,7 +15,7 @@ public final class Metrics: NSObject {
   private var stopped = false
 
   public static func start(
-    endpoint: URL, diagnostics: Bool = false, test: Bool = false, source: String = "direct",
+    endpoint: URL, diagnostics: Bool = false, test: Bool? = nil, source: String = "direct",
     userID: (() -> String?)? = nil
   ) -> Metrics {
     precondition(
@@ -23,11 +23,12 @@ public final class Metrics: NSObject {
         && endpoint.password == nil && endpoint.query == nil && endpoint.fragment == nil
         && UUID(uuidString: endpoint.lastPathComponent) != nil)
     if let current = clients[endpoint] {
-      current.setTestMode(test)
+      if let test { current.setTestMode(test) }
       return current
     }
     let client = Metrics(
-      endpoint: endpoint, diagnostics: diagnostics, test: test, source: source, userID: userID)
+      endpoint: endpoint, diagnostics: diagnostics, test: test ?? false, source: source,
+      userID: userID)
     clients[endpoint] = client
     return client
   }

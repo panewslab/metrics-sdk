@@ -4,7 +4,7 @@ Measure visits, screen time, product events and application failures across Web,
 
 Create one connection per app in Metrics. Use the same HTTPS endpoint in every build. Client sources require no server key.
 
-Set `test` to `true` for development and omit it or set it to `false` for production. Check the matching environment in Metrics. You can also call `setTestMode(true)` or `setTestMode(false)` on a running client. A change starts a new session and keeps the installation ID. Queued events and crash reports keep their original environment. The switch applies to this client, so supply the setting again at startup.
+On first start, set `test` to `true` for development. The default is production. Starting an existing client again leaves its environment unchanged unless you explicitly pass `test`. Check the matching environment in Metrics. You can also call `setTestMode(true)` or `setTestMode(false)` on a running client. A change starts a new session and keeps the installation ID. Queued events and crash reports keep their original environment. The switch applies to this client, so supply the setting again at startup.
 
 ## Web
 
@@ -114,7 +114,7 @@ metrics.screen("42", label = "Daypack", type = "product")
 metrics.track("product.saved", resource = Resource("product", "42"))
 ```
 
-Omit `userId` for anonymous tracking. In Kotlin, pass the account lookup as a named argument. Crash capture chains to the previous uncaught exception handler. Android 11+ can also report system-recorded fatal ANRs and native crashes. Android 12+ can provide native stack frames. Trace availability depends on the OS.
+Omit `userId` for anonymous tracking. Kotlin also accepts a trailing lambda, for example `Metrics.start(application, endpoint, test = true) { currentAccountId() }`. Crash capture chains to the previous uncaught exception handler. Android 11+ can also report system-recorded fatal ANRs and native crashes. Android 12+ can provide native stack frames. Trace availability depends on the OS.
 
 ## Sessions and failures
 

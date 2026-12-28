@@ -92,11 +92,11 @@ export function start(options: Options): Client | undefined {
     (navigator as Navigator & { globalPrivacyControl?: boolean }).globalPrivacyControl
   ) {
     previous?.stop()
-    clearVisit(options.endpoint, true)
+    clearVisit(options.endpoint)
     return
   }
   if (previous) {
-    previous.setTestMode(options.test ?? false)
+    if (options.test !== undefined) previous.setTestMode(options.test)
     return previous
   }
   const client = create(options)
@@ -548,7 +548,7 @@ function create(options: Options) {
       controller.abort()
       page?.close()
       page = undefined
-      if (forget) clearVisit(options.endpoint, true)
+      if (forget) clearVisit(options.endpoint)
     },
   }
 }

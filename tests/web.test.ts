@@ -139,6 +139,7 @@ test("session activity, first touch and one-use links survive cross-tab and SPA 
   now += 1000
   const handoff = new URL("https://example.test/lesson/7")
   session.follow(handoff, { refs: { target }, properties: { click_id: crypto.randomUUID() } }, true)
+  direct.reset()
   location.href = handoff.href
   const switched = browserSession(source, true, true).open(target)
   assert.notEqual(switched.context.id, first.id)
@@ -174,7 +175,7 @@ test("session activity, first touch and one-use links survive cross-tab and SPA 
   assert.notEqual(resumed.context.id, later.context.id)
   assert.equal(resumed.context.source, "resume")
   assert.equal(resumed.context.dimensions.utm_source, undefined)
-  clearVisit(source, true)
+  clearVisit(source)
   assert.equal(storage.size, 0)
 })
 
