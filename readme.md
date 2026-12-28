@@ -68,12 +68,14 @@ let metrics = Metrics.start(
     diagnostics: true
 )
 
-// In the screen's appearance handler
+// When the screen appears
 metrics.screen("42", label: "Daypack", type: "product")
-metrics.track("product.saved", properties: ["position": 1])
+
+// In the save success callback only
+metrics.track("product.saved", resource: MetricsResource(type: "product", id: "42"))
 ```
 
-The iOS target uses [PLCrashReporter](https://github.com/microsoft/plcrashreporter) when diagnostics are enabled. A debugger or another crash reporter may intercept the fault. Test crash recovery on an isolated build without an attached debugger.
+The iOS target links [PLCrashReporter](https://github.com/microsoft/plcrashreporter). It starts crash monitoring only when diagnostics are enabled. A debugger or another crash reporter may intercept the fault. Test crash recovery on an isolated build without an attached debugger.
 
 ## Android
 
@@ -90,6 +92,7 @@ Add `implementation("com.panewslab:metrics-android:1.13.0")` to the app's depend
 
 ```kotlin
 import com.panewslab.metrics.Metrics
+import com.panewslab.metrics.Resource
 
 // In Application.onCreate in the main app process
 val metrics = Metrics.start(
@@ -100,7 +103,9 @@ val metrics = Metrics.start(
 
 // On screen entry
 metrics.screen("42", label = "Daypack", type = "product")
-metrics.track("product.saved", mapOf("position" to 1))
+
+// In the save success callback only
+metrics.track("product.saved", resource = Resource("product", "42"))
 ```
 
 Crash capture chains to the previous uncaught exception handler. Android 11+ can also report system-recorded fatal ANRs and native crashes. Android 12+ can provide native stack frames. Trace availability depends on the OS.
@@ -115,4 +120,6 @@ Crash capture chains to the previous uncaught exception handler. Android 11+ can
 
 ## Development
 
-Run `npm ci` and `npm run check` on Node 24.11+. Run `swift test` for the Swift core, and `gradle -p android testReleaseUnitTest lintRelease` with JDK 17+, Gradle 8.13 and Android SDK 35. Use `npm run release` on macOS with Xcode to build all packages and SHA-256 checksums under `dist/`.
+Run `npm ci` and `npm run check` on Node 24.11+. Run `swift test` for the Swift core, and `gradle -p android test lintRelease` with JDK 17+, Gradle 9.9.4, Android SDK 35 and Build Tools 36.0.0. Use `npm run release` to build all packages and SHA-256 checksums under `dist/`.
+
+Run `npm version patch --no-git-tag-version` (or `minor` / `major`) to update the three clients together. Commit the version change in a pull request. After merge, GitHub Actions tests the actual Swift archive on iOS, verifies the packages and publishes the new version to [Releases](https://github.com/panewslab/metrics-sdk/releases). Existing versions are never overwritten.
