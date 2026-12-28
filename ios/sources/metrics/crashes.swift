@@ -35,7 +35,9 @@ struct PendingIncident: Decodable {
 
     private init(folder: URL) {
       directory = folder
-      monitor = PNMCrashMonitor(directory: folder.path)
+      // Keep pending native reports out of reach of readers that drop the environment.
+      monitor = PNMCrashMonitor(
+        directory: folder.appendingPathComponent("crashes", isDirectory: true).path)
     }
 
     static func enable(folder: URL, installation: UUID, outbox: Outbox) -> CrashMonitor? {

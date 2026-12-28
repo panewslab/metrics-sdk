@@ -7,7 +7,7 @@ import {
   type Resource,
 } from "./protocol.ts"
 import { content, documentTiming, elapsed, watchTargets } from "./observe.ts"
-import { browserSession, clearVisit, type Attribution } from "./session.ts"
+import { browserSession, clearVisit, endTabVisit, type Attribution } from "./session.ts"
 import { credentials, transport } from "./transport.ts"
 import { diagnostics, exception } from "./diagnostics.ts"
 
@@ -107,6 +107,7 @@ export function start(options: Options): Client | undefined {
 function create(options: Options) {
   let session: ReturnType<typeof browserSession> | undefined
   let test = options.test ?? false
+  let switched = false
   let binding = options.userId
   let user: ReturnType<typeof userId>
   let account: ReturnType<typeof credentials>
@@ -141,7 +142,8 @@ function create(options: Options) {
   }
   function openPage(resource: Resource, reason?: string, input?: string) {
     if (!session) {
-      session = browserSession(options.endpoint, test)
+      session = browserSession(options.endpoint, test, switched)
+      switched = false
       bindAccount(session.deviceId)
     }
     const visit = session
@@ -521,8 +523,10 @@ function create(options: Options) {
       if (signal.aborted || test === enabled) return
       page?.close("environment")
       page = undefined
+      endTabVisit(options.endpoint, test)
       session = undefined
       test = enabled
+      switched = true
       navigate()
     },
     navigate,

@@ -85,29 +85,36 @@ function write(key: string, value?: unknown, tab = false) {
 }
 
 const ttl = 30 * 60_000
-type Session = ReturnType<typeof acquisition> & { id: string; until: number; test?: boolean }
+type Session = ReturnType<typeof acquisition> & { id: string; until: number }
 const marker = /^#mx=([a-f0-9-]+)(?:\.test)?$/
 
-function keys(endpoint: string) {
-  const prefix = "metrics:" + endpoint
+function keys(endpoint: string, test: boolean) {
+  const prefix = "metrics:" + endpoint + (test ? ":test" : "")
   return {
     sessionKey: prefix + ":visit",
-    deviceKey: prefix + ":device",
+    deviceKey: "metrics:" + endpoint + ":device",
     pendingKey: prefix + ":handoff",
     linksKey: prefix + ":handoffs",
   }
 }
 
-export function clearVisit(endpoint: string, forgetDevice = false) {
-  const { sessionKey, deviceKey, pendingKey, linksKey } = keys(endpoint)
+export function endTabVisit(endpoint: string, test: boolean) {
+  const { sessionKey, pendingKey } = keys(endpoint, test)
   write(sessionKey, undefined, true)
   write(pendingKey, undefined, true)
-  write(linksKey)
-  if (forgetDevice) write(deviceKey)
 }
 
-export function browserSession(endpoint: string, test = false) {
-  const { sessionKey, deviceKey, pendingKey, linksKey } = keys(endpoint)
+export function clearVisit(endpoint: string, forgetDevice = false) {
+  for (const test of [false, true]) {
+    endTabVisit(endpoint, test)
+    write(keys(endpoint, test).linksKey)
+  }
+  if (forgetDevice) write(keys(endpoint, false).deviceKey)
+}
+
+export function browserSession(endpoint: string, test = false, fresh = false) {
+  endTabVisit(endpoint, !test)
+  const { sessionKey, deviceKey, pendingKey, linksKey } = keys(endpoint, test)
   const device = read<string>(deviceKey)
   const deviceId = device && uuid.test(device) ? device : createDevice()
   function createDevice() {
@@ -121,7 +128,7 @@ export function browserSession(endpoint: string, test = false) {
   const links = () => (read<Landing[]>(linksKey) ?? []).filter((v) => v.expires > Date.now())
   if (token && uuid.test(token)) {
     const pending = links()
-    next = pending.find((v) => !!v.session.test === test && v.properties.click_id === token)
+    next = pending.find((v) => v.properties.click_id === token)
     if (next) {
       write(
         linksKey,
@@ -133,6 +140,11 @@ export function browserSession(endpoint: string, test = false) {
     next = read<Landing>(pendingKey, true)
   }
   write(pendingKey, undefined, true)
+  if (fresh) {
+    // A mode switch starts a visit even on a page with a valid click token.
+    next = undefined
+    write(sessionKey, undefined, true)
+  }
 
   function store(session: Session, now: number) {
     session.until = now + ttl
@@ -169,7 +181,6 @@ export function browserSession(endpoint: string, test = false) {
       const target = next?.refs.target
       const landing =
         next &&
-        !!next.session.test === test &&
         next.expires > now &&
         target?.type === resource.type &&
         target.id === resource.id &&
@@ -185,11 +196,10 @@ export function browserSession(endpoint: string, test = false) {
       const continuing = type === "reload" || type === "back_forward" || arrival.source === "internal"
       const previous = landing?.session ?? current ?? (continuing && read<Session>(sessionKey, true))
       current =
-        previous && !!previous.test === test && previous.until > now
+        previous && previous.until > now
           ? previous
           : {
               ...arrival,
-              test,
               id: crypto.randomUUID(),
               until: 0,
             }

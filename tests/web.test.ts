@@ -137,6 +137,12 @@ test("session activity, first touch and one-use links survive cross-tab and SPA 
     return { url, properties }
   })
   now += 1000
+  const handoff = new URL("https://example.test/lesson/7")
+  session.follow(handoff, { refs: { target }, properties: { click_id: crypto.randomUUID() } }, true)
+  location.href = handoff.href
+  const switched = browserSession(source, true, true).open(target)
+  assert.notEqual(switched.context.id, first.id)
+  assert.equal(switched.landing, undefined)
   for (const click of clicks.reverse()) {
     location.href = click.url.href
     assert.match(location.hash, /^#mx=.*\.test$/)
