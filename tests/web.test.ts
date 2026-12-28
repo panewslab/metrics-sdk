@@ -24,6 +24,7 @@ test("a delayed diagnostic keeps only public stack locations and cannot invalida
     scriptFile("https://cdn.example/a/file.min.js/abcdef123456?token=private")?.file,
     "file.min.js",
   )
+  assert.equal(scriptFile("https://cdn.example/beacon.js/vce706a66e593?private")?.file, "beacon.js")
   assert.equal(scriptFile("https://cdn.example/private/abcdef123456"), undefined)
   const now = Date.now()
   const e = { event_id: crypto.randomUUID(), event: "diagnostic.error", at: now - 2 * DAY, diagnostic: d }
@@ -213,6 +214,44 @@ test("a slow account can bind the first unsent events without blocking exits or 
   add()
   sink.flush()
   assert.deepEqual(ids, ["returning", undefined, undefined])
+})
+
+test("a recovered view resends its missing opening once, under the original identity", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] })
+  const calls: string[] = []
+  t.mock.method(globalThis, "fetch", async (_url: unknown, init: RequestInit) => {
+    calls.push(String(init.body))
+    if (calls.length <= 3) throw new TypeError("offline")
+    return new Response(null, { status: 202 })
+  })
+  let identity = credentials(null, undefined)
+  const sink = transport(
+    "https://events.test/",
+    { schema: 1, test: true },
+    new AbortController().signal,
+    () => identity(),
+  )
+  const emit = (event: string) => {
+    sink.add({ event_id: crypto.randomUUID(), event, at: Date.now() })
+    sink.flush()
+  }
+  const settle = () => new Promise<void>((resolve) => setImmediate(resolve))
+  emit("page.opened")
+  for (const delay of [1300, 2300]) {
+    await settle()
+    t.mock.timers.tick(delay)
+  }
+  await settle()
+  assert.equal(calls.length, 3)
+  identity = credentials("signed-in", undefined)
+  emit("identity.bound")
+  await settle()
+  emit("view.progress")
+  await settle()
+  assert.equal(calls.length, 6)
+  assert.equal(calls[4], calls[0])
+  assert.equal(JSON.parse(calls[0]).actor_id, undefined)
+  assert.equal(JSON.parse(calls[3]).actor_id, "signed-in")
 })
 
 test("batches respect packet limits, retry identical event IDs, and never send credentials", async (t) => {

@@ -162,7 +162,7 @@ function create(options: Options) {
         source: context.source,
         dimensions: {
           ...context.dimensions,
-          sdk_version: "1.14.0",
+          sdk_version: "1.14.1",
           ...(options.errors && { diagnostics: true }),
           ...(options.appVersion && scalar.test(options.appVersion) && { app_version: options.appVersion }),
         },

@@ -4,7 +4,7 @@ plugins {
 }
 
 group = "com.panewslab"
-version = "1.14.0"
+version = "1.14.1"
 
 android {
     namespace = "com.panewslab.metrics"
