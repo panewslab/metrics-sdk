@@ -43,7 +43,20 @@ Default page IDs use the origin and path. Query strings and fragments are exclud
 
 ## iOS
 
-Add `https://github.com/panewslab/metrics-sdk.git` in Xcode under Package Dependencies. Select version `1.13.0` and link the `Metrics` product. Requires iOS 13+ and Swift 5.9+.
+Download the [Swift package](https://metrics.panewslab.com/sdk/swift/panewslab/metrics/1.13.0.zip), extract it and use **Add Local** in Xcode to link `Metrics`. The package requires iOS 13+ and Swift 5.9+. Some SwiftPM versions cannot resolve Git URLs with 64-character commit IDs.
+
+For a versioned dependency in another Swift package, configure the registry in your package directory.
+
+```sh
+swift package-registry set --scope panewslab https://metrics.panewslab.com/sdk/swift
+```
+
+```swift
+// In Package.swift, add to dependencies
+.package(id: "panewslab.metrics", exact: "1.13.0")
+// In your target's dependencies
+.product(name: "Metrics", package: "panewslab.metrics")
+```
 
 ```swift
 import Foundation

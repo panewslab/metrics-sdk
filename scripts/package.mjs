@@ -103,17 +103,15 @@ async function mobile() {
   )
   const maven = `maven/com/panewslab/metrics-android/${version}`
   await cp(join("android/build", maven), join(out, maven), { recursive: true })
-  run("zip", [
-    "-q",
-    "-X",
-    "-r",
-    join(out, `metrics-ios-${version}.zip`),
+  run("git", ["diff", "--exit-code", "HEAD", "--", "Package.swift", "ios"])
+  run("git", [
+    "archive",
+    "--format=zip",
+    "--prefix=metrics-ios/",
+    "--output=" + join(out, `metrics-ios-${version}.zip`),
+    "HEAD",
     "Package.swift",
     "ios",
-    "-x",
-    "*/.DS_Store",
-    "*/.build/*",
-    "*/.swiftpm/*",
   ])
 }
 
