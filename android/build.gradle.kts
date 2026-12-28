@@ -1,6 +1,5 @@
 plugins {
-    id("com.android.library") version "8.11.1"
-    id("org.jetbrains.kotlin.android") version "2.2.21"
+    id("com.android.library") version "9.5.3"
     `maven-publish`
 }
 
@@ -21,13 +20,9 @@ android {
     }
 }
 
-kotlin {
-    compilerOptions.jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_1_8)
-}
-
 dependencies {
     testImplementation("junit:junit:4.13.2")
-    testImplementation("org.json:json:20250517")
+    testImplementation("org.json:json:20261213")
 }
 
 publishing {

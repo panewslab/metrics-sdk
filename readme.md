@@ -120,6 +120,6 @@ Crash capture chains to the previous uncaught exception handler. Android 11+ can
 
 ## Development
 
-Run `npm ci` and `npm run check` on Node 24.11+. Run `swift test` for the Swift core, and `gradle -p android testReleaseUnitTest lintRelease` with JDK 17+, Gradle 8.13 and Android SDK 35. Use `npm run release` on macOS with Xcode to build all packages and SHA-256 checksums under `dist/`.
+Run `npm ci` and `npm run check` on Node 24.11+. Run `swift test` for the Swift core, and `gradle -p android test lintRelease` with JDK 17+, Gradle 9.9.4, Android SDK 35 and Build Tools 36.0.0. Use `npm run release` to build all packages and SHA-256 checksums under `dist/`.
 
 Run `npm version patch --no-git-tag-version` (or `minor` / `major`) to update the three clients together. Commit the version change in a pull request. After merge, GitHub Actions tests the actual Swift archive on iOS, verifies the packages and publishes the new version to [Releases](https://github.com/panewslab/metrics-sdk/releases). Existing versions are never overwritten.

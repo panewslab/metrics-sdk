@@ -4,20 +4,15 @@ import { copyFile, cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { build } from "esbuild"
+import { sdkVersions } from "./version.mjs"
 
 const { name, version, repository } = JSON.parse(await readFile("package.json", "utf8"))
-if (!/^\d+\.\d+\.\d+$/.test(version)) throw Error("Expected a stable SDK version")
+await sdkVersions(version)
 const out = resolve("dist", version)
 const run = (cmd, args, cwd) => execFileSync(cmd, args, { cwd, stdio: "inherit" })
 const web = process.argv[2] === "web"
 
-async function checkVersion(file) {
-  const code = await readFile(file, "utf8")
-  if (!code.includes('"' + version + '"')) throw Error("Update SDK version in " + file)
-}
-
 async function browser() {
-  await checkVersion("web/browser.ts")
   const staging = await mkdtemp(join(tmpdir(), "metrics-"))
   const options = { target: "es2022", bundle: true, minify: true, legalComments: "none" }
   try {
@@ -82,9 +77,6 @@ async function browser() {
 }
 
 async function mobile() {
-  await checkVersion("ios/sources/metrics/metrics.swift")
-  await checkVersion("android/src/main/kotlin/com/panewslab/metrics/metrics.kt")
-  await checkVersion("android/build.gradle.kts")
   run("swift", ["test"])
   if (process.platform === "darwin") {
     run("xcodebuild", [
@@ -96,11 +88,7 @@ async function mobile() {
       "build",
     ])
   }
-  run(
-    "gradle",
-    ["testReleaseUnitTest", "lintRelease", "publishReleasePublicationToDistributionRepository"],
-    "android",
-  )
+  run("gradle", ["test", "lintRelease", "publishReleasePublicationToDistributionRepository"], "android")
   const maven = `maven/com/panewslab/metrics-android/${version}`
   await cp(join("android/build", maven), join(out, maven), { recursive: true })
   run("git", ["diff", "--exit-code", "HEAD", "--", "Package.swift", "ios"])
