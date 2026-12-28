@@ -88,12 +88,26 @@ const ttl = 30 * 60_000
 type Session = ReturnType<typeof acquisition> & { id: string; until: number; test?: boolean }
 const marker = /^#mx=([a-f0-9-]+)(?:\.test)?$/
 
-export function browserSession(endpoint: string, test = false) {
+function keys(endpoint: string) {
   const prefix = "metrics:" + endpoint
-  const sessionKey = prefix + ":visit"
-  const deviceKey = prefix + ":device"
-  const pendingKey = prefix + ":handoff"
-  const linksKey = prefix + ":handoffs"
+  return {
+    sessionKey: prefix + ":visit",
+    deviceKey: prefix + ":device",
+    pendingKey: prefix + ":handoff",
+    linksKey: prefix + ":handoffs",
+  }
+}
+
+export function clearVisit(endpoint: string, forgetDevice = false) {
+  const { sessionKey, deviceKey, pendingKey, linksKey } = keys(endpoint)
+  write(sessionKey, undefined, true)
+  write(pendingKey, undefined, true)
+  write(linksKey)
+  if (forgetDevice) write(deviceKey)
+}
+
+export function browserSession(endpoint: string, test = false) {
+  const { sessionKey, deviceKey, pendingKey, linksKey } = keys(endpoint)
   const device = read<string>(deviceKey)
   const deviceId = device && uuid.test(device) ? device : createDevice()
   function createDevice() {
@@ -137,9 +151,7 @@ export function browserSession(endpoint: string, test = false) {
   function reset() {
     current = undefined
     next = undefined
-    write(sessionKey, undefined, true)
-    write(pendingKey, undefined, true)
-    write(linksKey)
+    clearVisit(endpoint)
   }
   return {
     deviceId,
@@ -202,10 +214,6 @@ export function browserSession(endpoint: string, test = false) {
         next = data
         write(pendingKey, data, true)
       }
-    },
-    forget() {
-      reset()
-      write(deviceKey)
     },
   }
 }

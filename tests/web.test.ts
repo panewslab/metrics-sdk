@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import { elapsed } from "../web/observe.ts"
-import { acquisition, browserSession } from "../web/session.ts"
+import { acquisition, browserSession, clearVisit } from "../web/session.ts"
 import { credentials, transport } from "../web/transport.ts"
 import { DAY, maxBytes, validPacket, type Envelope } from "../web/protocol.ts"
 import { exception, scriptFile } from "../web/diagnostics.ts"
@@ -168,6 +168,8 @@ test("session activity, first touch and one-use links survive cross-tab and SPA 
   assert.notEqual(resumed.context.id, later.context.id)
   assert.equal(resumed.context.source, "resume")
   assert.equal(resumed.context.dimensions.utm_source, undefined)
+  clearVisit(source, true)
+  assert.equal(storage.size, 0)
 })
 
 test("a slow account can bind the first unsent events without blocking exits or claiming anonymous visits", (t) => {

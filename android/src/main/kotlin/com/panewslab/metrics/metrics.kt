@@ -44,8 +44,8 @@ class Metrics private constructor(
             endpoint: String,
             diagnostics: Boolean = false,
             source: String = "direct",
-            test: Boolean = false,
-            userId: (() -> String?)? = null
+            userId: (() -> String?)? = null,
+            test: Boolean = false
         ): Metrics {
             val url = URL(endpoint)
             require(url.protocol == "https" && url.host.isNotEmpty() && url.userInfo == null && url.query == null && url.ref == null)
@@ -99,7 +99,12 @@ class Metrics private constructor(
             .put("device_type", if (tablet) "tablet" else "mobile")
             .put("diagnostics", crashes != null)
         val language = Locale.getDefault().toLanguageTag().takeIf { it.length in 2..24 } ?: "und"
-        session = Session(installationId, environment, language, outbox::append, { crashes?.update(it) }, test)
+        session = Session(
+            installationId, environment, language,
+            emit = { headers, event -> write { outbox.append(headers, event) } },
+            remember = { crashes?.update(it) },
+            test = test
+        )
         session.start()
         outbox.flush()
     }
@@ -116,7 +121,7 @@ class Metrics private constructor(
         val time = now()
         synchronized(clients) {
             if (!stopped) serial.execute {
-                if (::session.isInitialized && !stopped) write { action(time) }
+                if (::session.isInitialized && !stopped) action(time)
             }
         }
     }
@@ -168,7 +173,7 @@ class Metrics private constructor(
         if (!session.visibleScreen) return
         var initial = true
         heartbeat = serial.scheduleWithFixedDelay({
-            write { session.progress(now(), if (initial) "initial" else "heartbeat") }
+            session.progress(now(), if (initial) "initial" else "heartbeat")
             initial = false
         }, 1500, 30_000, TimeUnit.MILLISECONDS)
     }

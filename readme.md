@@ -103,6 +103,7 @@ val metrics = Metrics.start(
     application = this,
     endpoint = "https://metrics.example.org/api/collect/00000000-0000-4000-8000-000000000003",
     diagnostics = true,
+    // userId = { currentAccountId() },
     test = true
 )
 
@@ -113,7 +114,7 @@ metrics.screen("42", label = "Daypack", type = "product")
 metrics.track("product.saved", resource = Resource("product", "42"))
 ```
 
-Crash capture chains to the previous uncaught exception handler. Android 11+ can also report system-recorded fatal ANRs and native crashes. Android 12+ can provide native stack frames. Trace availability depends on the OS.
+Omit `userId` for anonymous tracking. In Kotlin, pass the account lookup as a named argument. Crash capture chains to the previous uncaught exception handler. Android 11+ can also report system-recorded fatal ANRs and native crashes. Android 12+ can provide native stack frames. Trace availability depends on the OS.
 
 ## Sessions and failures
 

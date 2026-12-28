@@ -7,7 +7,7 @@ import {
   type Resource,
 } from "./protocol.ts"
 import { content, documentTiming, elapsed, watchTargets } from "./observe.ts"
-import { browserSession, type Attribution } from "./session.ts"
+import { browserSession, clearVisit, type Attribution } from "./session.ts"
 import { credentials, transport } from "./transport.ts"
 import { diagnostics, exception } from "./diagnostics.ts"
 
@@ -91,7 +91,8 @@ export function start(options: Options): Client | undefined {
     navigator.doNotTrack === "1" ||
     (navigator as Navigator & { globalPrivacyControl?: boolean }).globalPrivacyControl
   ) {
-    previous?.stop(true)
+    previous?.stop()
+    clearVisit(options.endpoint, true)
     return
   }
   if (previous) {
@@ -543,7 +544,7 @@ function create(options: Options) {
       controller.abort()
       page?.close()
       page = undefined
-      if (forget) session?.forget()
+      if (forget) clearVisit(options.endpoint, true)
     },
   }
 }
