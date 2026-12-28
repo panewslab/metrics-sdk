@@ -78,9 +78,10 @@ export function transport(
   let dispatched = false
   let timer: ReturnType<typeof setTimeout> | undefined
 
-  async function send(body: string, attempt = 0) {
-    if (signal.aborted) return
-    const response = await fetch(endpoint, {
+  let missedOpening: string | undefined
+
+  function post(body: string) {
+    return fetch(endpoint, {
       method: "POST",
       headers: { "Content-Type": "text/plain;charset=UTF-8" },
       credentials: "omit",
@@ -90,18 +91,34 @@ export function transport(
       signal,
       body,
     }).catch(() => undefined)
-    if (signal.aborted || attempt >= 2 || (response && response.status !== 429 && response.status < 500))
-      return
+  }
+
+  async function send(body: string, opening = false, attempt = 0) {
+    if (signal.aborted) return
+    const response = await post(body)
+    if (signal.aborted) return
+    if (response?.ok && missedOpening) {
+      // Once this view can reach the collector again, retry the original
+      // bytes once. Event IDs, account and environment must not change.
+      void post(missedOpening)
+      missedOpening = undefined
+    }
+    if (response && response.status !== 429 && response.status < 500) return
     const retry = Number(response?.headers.get("Retry-After"))
+    if (attempt === 2) {
+      if (opening && response?.status !== 429 && !(retry > 0)) missedOpening = body
+      return
+    }
     const delay = retry > 0 ? Math.min(retry, 60) * 1000 : 1000 * 2 ** attempt + Math.random() * 300
-    setTimeout(() => void send(body, attempt + 1), delay)
+    setTimeout(() => void send(body, opening, attempt + 1), delay)
   }
 
   function flush(scheduled = false) {
     clearTimeout(timer)
     timer = undefined
     if (!events.length) return
-    const actor = account?.(!dispatched)
+    const opening = !dispatched
+    const actor = account?.(opening)
     // Only the scheduled send can wait. Navigation, visibility changes
     // and capacity limits always flush immediately with the current identity.
     if (scheduled && account && (actor === undefined || actor?.identity_status === "sign_pending")) {
@@ -118,7 +135,7 @@ export function transport(
     events.length = 0
     bytes = overhead
     dispatched = true
-    void send(body)
+    void send(body, opening)
   }
 
   return {

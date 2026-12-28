@@ -17,7 +17,7 @@ export function scriptFile(url: string): Frame | undefined {
   if (src.protocol !== "https:" && src.protocol !== "http:") return
   // Some CDNs append a content hash after the filename. Keep only the executable name.
   const base = src.pathname
-    .replace(/\/[0-9a-f]{8,128}\/?$/i, "")
+    .replace(/\/v?[0-9a-f]{8,128}\/?$/i, "")
     .split("/")
     .pop()!
   if (frameFile.test(base) && /\.(?:[cm]?js|css|tsx?|jsx|vue|wasm)$/i.test(base))

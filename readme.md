@@ -9,7 +9,7 @@ On first start, set `test` to `true` for development. The default is production.
 ## Web
 
 ```sh
-npm install https://metrics.panewslab.com/sdk/v1.14.0.tgz
+npm install https://metrics.panewslab.com/sdk/v1.14.1.tgz
 ```
 
 ```js
@@ -24,7 +24,7 @@ const metrics = start({
 })
 ```
 
-For a plain script, load [v1.14.0.js](https://metrics.panewslab.com/sdk/v1.14.0.js) with `defer` and call `window.MetricsV1.start`. The SDK starts the initial page automatically. Call `metrics?.navigate()` once after each client-side navigation has rendered.
+For a plain script, load [v1.14.1.js](https://metrics.panewslab.com/sdk/v1.14.1.js) with `defer` and call `window.MetricsV1.start`. The SDK starts the initial page automatically. Call `metrics?.navigate()` once after each client-side navigation has rendered.
 
 ```html
 <main data-metrics-page="42" data-metrics-type="product" data-metrics-title="Daypack">
@@ -46,7 +46,7 @@ Default page IDs use the origin and path. Query strings and fragments are exclud
 
 ## iOS
 
-Download the [Swift package](https://metrics.panewslab.com/sdk/swift/panewslab/metrics/1.14.0.zip), extract it and use **Add Local** in Xcode to link `Metrics`. The package requires iOS 13+ and Swift 5.9+. Some SwiftPM versions cannot resolve Git URLs with 64-character commit IDs.
+Download the [Swift package](https://metrics.panewslab.com/sdk/swift/panewslab/metrics/1.14.1.zip), extract it and use **Add Local** in Xcode to link `Metrics`. The package requires iOS 13+ and Swift 5.9+. Some SwiftPM versions cannot resolve Git URLs with 64-character commit IDs.
 
 For a versioned dependency in another Swift package, configure the registry in your package directory.
 
@@ -56,7 +56,7 @@ swift package-registry set --scope panewslab https://metrics.panewslab.com/sdk/s
 
 ```swift
 // In Package.swift, add to dependencies
-.package(id: "panewslab.metrics", exact: "1.14.0")
+.package(id: "panewslab.metrics", exact: "1.14.1")
 // In your target's dependencies
 .product(name: "Metrics", package: "panewslab.metrics")
 ```
@@ -94,7 +94,7 @@ maven {
 }
 ```
 
-Add `implementation("com.panewslab:metrics-android:1.14.0")` to the app's dependencies. Requires Android API 23+.
+Add `implementation("com.panewslab:metrics-android:1.14.1")` to the app's dependencies. Requires Android API 23+.
 
 ```kotlin
 import com.panewslab.metrics.Metrics
