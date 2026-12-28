@@ -1,0 +1,98 @@
+name: SDKs
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      version: ${{ steps.packages.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          gradle-version: '8.13'
+      - run: npm ci
+      - run: npm run check
+      - name: Build and verify packages
+        id: packages
+        run: |
+          npm run release
+          version=$(node -p 'require("./package.json").version')
+          cd "dist/$version"
+          sha256sum --check --quiet sha256sums.txt
+          mkdir assets
+          cp "v$version.js" "v$version.tgz" "metrics-ios-$version.zip" \
+            maven/com/panewslab/metrics-android/"$version"/*.{aar,jar,module,pom} assets/
+          cd assets
+          sha256sum * > sha256sums.txt
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sdk
+          path: dist/${{ steps.packages.outputs.version }}/assets/
+          if-no-files-found: error
+          retention-days: 3
+
+  apple:
+    needs: package
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sdk
+      - name: Test the published archive on iOS and build for device
+        run: |
+          shasum -a 256 -c sha256sums.txt
+          unzip -q metrics-ios-*.zip
+          cd metrics-ios
+          device=$(xcrun simctl list devices available -j | jq -er '
+            [.devices | to_entries[] | select(.key | contains(".iOS-")) | .value[]
+             | select(.name | startswith("iPhone"))][0].udid')
+          xcodebuild -scheme Metrics -destination "platform=iOS Simulator,id=$device" test
+          xcodebuild -scheme Metrics -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build
+
+  release:
+    needs: [package, apple]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    concurrency: publish-sdk
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sdk
+      - name: Publish a new version without replacing earlier downloads
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.package.outputs.version }}
+        run: |
+          sha256sum --check --strict sha256sums.txt
+          latest=$(gh api "repos/$GH_REPO/releases/latest" --jq '.tag_name')
+          if [[ "$VERSION" == "$latest" ]]; then
+            echo "SDK $VERSION has already shipped."
+            exit 0
+          fi
+          printf '%s\n' "$latest" "$VERSION" | sort -VC
+          gh release create "$VERSION" --target "$GITHUB_SHA" --generate-notes \
+            --title "Metrics SDKs $VERSION" --notes "[Installation and usage](https://github.com/$GH_REPO/blob/$VERSION/readme.md)" \
+            "v$VERSION.js" "v$VERSION.tgz" "metrics-ios-$VERSION.zip" \
+            "metrics-android-$VERSION".{aar,module,pom} "metrics-android-$VERSION-sources.jar" sha256sums.txt
