@@ -38,7 +38,7 @@ const list = bindResourceValues(document.querySelector("#products"), {
 })
 ```
 
-Return `{ rows: [{ id, href, values }] }` from your server. A value of zero is displayed. Missing results show a dash. HTTPS links open the corresponding resource overview. Use `data-metrics-link` on a separate anchor to keep its own text. The SDK watches added and recycled rows, batches up to 100 unique IDs per request and caches only the rendered page. Call `list.refresh()` after a scope change and `list.disconnect()` when unmounting. This module does not collect analytics or use browser storage. A standalone [v1.15.0.resources.js](https://metrics.panewslab.com/sdk/v1.15.0.resources.js) exposes `MetricsResources.bindResourceValues`.
+Return `{ rows: [{ id, href, values }] }` from your server. A value of zero is displayed. Missing results show a dash. Valid HTTPS links open the resource in the selected report. Use `data-metrics-link` on a separate anchor to keep its own text. The SDK watches added and recycled rows, batches up to 100 unique IDs per request and caches only the rendered page. The SDK cancels stale batches when rows leave the page. A batch times out after 10 seconds by default. Pass `timeoutMs` to adjust this deadline, `format` to customize values and `onError` to report failures. Read `data-metrics-state` to distinguish `loading`, `ready`, `empty` and `error`. Call `list.refresh()` after a scope change and `list.disconnect()` when unmounting. This module does not collect analytics or use browser storage. A standalone [v1.15.0.resources.js](https://metrics.panewslab.com/sdk/v1.15.0.resources.js) exposes `MetricsResources.bindResourceValues`.
 
 ### Collect events
 

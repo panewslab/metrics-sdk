@@ -11,22 +11,44 @@ export type ResourceBinding = {
   load: (ids: string[], signal: AbortSignal) => Promise<ResourceValues>
   format?: (value: number, metric: string, row: ResourceRow) => string
   onError?: (error: unknown) => void
+  /** Deadline per batch. Defaults to 10 seconds. */
+  timeoutMs?: number
 }
 type Result = ResourceRow | null | "error"
 const selector = "[data-metrics-value],[data-metrics-link]"
 
+function destination(value: string) {
+  try {
+    const url = new URL(value)
+    if (url.protocol === "https:" && !url.username && !url.password) return url.href
+  } catch {
+    // Display the value even when the backend cannot provide a usable link.
+  }
+}
+
 /** Bind a list without starting analytics, reading storage or sending visit events. */
-export function bindResourceValues(root: Element, { load, format, onError }: ResourceBinding) {
+export function bindResourceValues(
+  root: Element,
+  { load, format, onError, timeoutMs = 10000 }: ResourceBinding,
+) {
   const number = new Intl.NumberFormat()
   const results = new Map<string, Result>()
   let elements = new Map<string, HTMLElement[]>()
   let pending: { ids: string[]; request: AbortController } | undefined
   let stopped = false
 
+  async function notify(error: unknown) {
+    try {
+      await onError?.(error)
+    } catch (failure) {
+      console.error("Metrics resource error handler failed", failure)
+    }
+  }
+
   function paint(node: HTMLElement, result: Result | undefined) {
     const row = result === "error" ? null : result
     const metric = node.dataset.metricsValue
-    const value = metric ? row?.values[metric] : undefined
+    const value = metric ? row?.values?.[metric] : undefined
     let state = !row ? (result === undefined ? "loading" : result === "error" ? "error" : "empty") : "ready"
     if (metric) {
       const available = row && typeof value === "number"
@@ -41,16 +63,27 @@ export function bindResourceValues(root: Element, { load, format, onError }: Res
       if (node.textContent !== text) node.textContent = text
     }
     if (node instanceof HTMLAnchorElement) {
-      if (row && /^https:\/\//i.test(row.href)) {
-        node.href = row.href
+      const href = row && destination(row.href)
+      if (href) {
+        node.href = href
         node.relList.add("noopener", "noreferrer")
       } else node.removeAttribute("href")
     }
     node.dataset.metricsState = state
   }
 
-  function render() {
-    for (const [id, nodes] of elements) for (const node of nodes) paint(node, results.get(id))
+  function render(ids: Iterable<string>) {
+    for (const id of ids) {
+      const result = results.get(id)
+      for (const node of elements.get(id) ?? []) {
+        try {
+          paint(node, result)
+        } catch (error) {
+          paint(node, "error")
+          void notify(error)
+        }
+      }
+    }
   }
   async function next() {
     if (stopped || pending) return
@@ -62,26 +95,37 @@ export function bindResourceValues(root: Element, { load, format, onError }: Res
     if (!ids.length) return
     const request = new AbortController()
     pending = { ids, request }
+    // A custom loader may ignore cancellation. Release the queue even then.
+    const { signal } = request
+    const timer = setTimeout(
+      () => request.abort(new DOMException("Resource request timed out", "TimeoutError")),
+      timeoutMs,
+    )
+    const aborted = new Promise<never>((_, reject) => {
+      signal.addEventListener("abort", () => reject(signal.reason), { once: true })
+    })
     try {
-      const { rows } = await load(ids, request.signal)
-      if (request.signal.aborted) return
+      const { rows } = await Promise.race([load(ids, signal), aborted])
+      if (pending?.request !== request) return
       const byId = new Map(rows.map((row) => [row.id, row]))
       for (const id of ids) if (elements.has(id)) results.set(id, byId.get(id) ?? null)
     } catch (error) {
-      if (request.signal.aborted) return
+      if (pending?.request !== request) return
       for (const id of ids) if (elements.has(id)) results.set(id, "error")
-      onError?.(error)
+      void notify(error)
     } finally {
-      if (!request.signal.aborted) {
+      clearTimeout(timer)
+      if (pending?.request === request) {
         pending = undefined
-        render()
+        render(ids)
         void next()
       }
     }
   }
   function cancel() {
-    pending?.request.abort()
+    const active = pending
     pending = undefined
+    active?.request.abort()
   }
   function scan() {
     elements = new Map()
@@ -98,8 +142,8 @@ export function bindResourceValues(root: Element, { load, format, onError }: Res
     }
     // Keep only the currently rendered page, including rows shared across pages.
     for (const id of results.keys()) if (!elements.has(id)) results.delete(id)
-    if (pending && !pending.ids.some((id) => elements.has(id))) cancel()
-    render()
+    if (pending && pending.ids.some((id) => !elements.has(id))) cancel()
+    render(elements.keys())
     void next()
   }
   const observer = new MutationObserver((records) => {
