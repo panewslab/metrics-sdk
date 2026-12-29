@@ -41,4 +41,7 @@ export type Client = {
   flush(): void
   stop(forget?: boolean): void
 }
+export type EventOptions = Pick<Options, "endpoint" | "test" | "consent">
+/** Dispatch a single action without creating a visit. True means dispatched, not acknowledged. */
+export declare function recordEvent(options: EventOptions, event: string, item?: Item): boolean
 export declare function start(options: Options): Client | undefined

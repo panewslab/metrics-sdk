@@ -11,7 +11,7 @@ import { browserSession, clearVisit, endTabVisit, type Attribution } from "./ses
 import { credentials, transport } from "./transport.ts"
 import { diagnostics, exception } from "./diagnostics.ts"
 
-import type { Binding, Options, Item, Client } from "./index.d.ts"
+import type { Binding, Options, EventOptions, Item, Client } from "./index.d.ts"
 const failed = { identity_status: "account_failed" } as const
 const invalid = { identity_status: "account_invalid" } as const
 function userId(binding: Binding) {
@@ -83,14 +83,38 @@ function defaultItem(el: HTMLElement): Item | undefined {
 }
 
 const clients = new Map<string, Client>()
+const sdk = { sdk_version: "1.16.0" }
 
-export function start(options: Options): Client | undefined {
-  const previous = clients.get(options.endpoint)
-  if (
+function optedOut(options: EventOptions) {
+  return (
     options.consent === false ||
     navigator.doNotTrack === "1" ||
     (navigator as Navigator & { globalPrivacyControl?: boolean }).globalPrivacyControl
-  ) {
+  )
+}
+
+export function recordEvent(options: EventOptions, event: string, item?: Item): boolean {
+  if (optedOut(options)) return false
+  const channel = transport(
+    options.endpoint,
+    { schema: 1, ...(options.test && { test: true }), client: "Web", dimensions: sdk },
+    new AbortController().signal,
+  )
+  channel.add({
+    event_id: crypto.randomUUID(),
+    event,
+    at: Date.now(),
+    resource: item && { ...item.resource, label: publicLabel(item.label) },
+    properties: item?.properties,
+    refs: item?.refs,
+  })
+  channel.flush()
+  return channel.dispatched
+}
+
+export function start(options: Options): Client | undefined {
+  const previous = clients.get(options.endpoint)
+  if (optedOut(options)) {
     previous?.stop()
     clearVisit(options.endpoint)
     return
@@ -162,7 +186,7 @@ function create(options: Options) {
         source: context.source,
         dimensions: {
           ...context.dimensions,
-          sdk_version: "1.15.0",
+          ...sdk,
           ...(options.errors && { diagnostics: true }),
           ...(options.appVersion && scalar.test(options.appVersion) && { app_version: options.appVersion }),
         },
