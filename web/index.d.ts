@@ -11,6 +11,12 @@ export type Item = {
 type UserId = string | number | undefined | null
 /** Return undefined while the account is loading, null after logout. */
 export type Binding = UserId | (() => UserId)
+type ObserveVital = (
+  report: (metric: { value: number }) => void,
+  options?: { reportAllChanges: boolean },
+) => void
+/** Pass the corresponding observer functions from the web-vitals package. */
+export type WebVitals = { onLCP: ObserveVital; onINP: ObserveVital; onCLS: ObserveVital }
 export type Options = {
   endpoint: string
   /** Return undefined to skip a private route. */
@@ -28,6 +34,8 @@ export type Options = {
   appVersion?: string
   /** Capture uncaught JS errors, unhandled rejections and script or stylesheet load failures. */
   errors?: boolean
+  /** Record Core Web Vitals for document loads and back/forward cache restores. */
+  webVitals?: WebVitals
 }
 export type Client = {
   /** Start a fresh visit when changing environments. */

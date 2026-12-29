@@ -10,6 +10,7 @@ import { content, documentTiming, elapsed, watchTargets } from "./observe.ts"
 import { browserSession, clearVisit, endTabVisit, type Attribution } from "./session.ts"
 import { credentials, transport } from "./transport.ts"
 import { diagnostics, exception } from "./diagnostics.ts"
+import { observeVitals } from "./vitals.ts"
 
 import type { Binding, Options, EventOptions, Item, Client } from "./index.d.ts"
 const failed = { identity_status: "account_failed" } as const
@@ -83,7 +84,7 @@ function defaultItem(el: HTMLElement): Item | undefined {
 }
 
 const clients = new Map<string, Client>()
-const sdk = { sdk_version: "1.16.0" }
+const sdk = { sdk_version: "1.17.0" }
 
 function optedOut(options: EventOptions) {
   return (
@@ -158,6 +159,23 @@ function create(options: Options) {
   const { signal } = controller
   let page: ReturnType<typeof openPage> | undefined
   let navigation: "document" | "restore" | "spa" = "document"
+  let documentVitals: ReturnType<typeof observeVitals> | undefined
+  function endVitals() {
+    documentVitals?.stop()
+    documentVitals = undefined
+  }
+  if (options.webVitals) {
+    document.addEventListener(
+      "visibilitychange",
+      () => {
+        if (document.hidden) {
+          identify()
+          documentVitals?.flush()
+        }
+      },
+      { signal },
+    )
+  }
 
   function bindAccount(device?: string) {
     const current = credentials(user, device, options.sign, () => {
@@ -267,17 +285,27 @@ function create(options: Options) {
     }
     clock.update(origin, activeUntil, showing)
     const { utm_source, utm_campaign, utm_medium } = arrival.dimensions
+    const vitals = !reason && navigation !== "spa" && options.webVitals
     if (reason) emit("view.resumed", { reason, initial_visibility: showing ? "visible" : "hidden" })
     else
       emit(opening, {
         ...(navigation === "document" ? documentTiming(origin) : { navigation }),
         initial_visibility: showing ? "visible" : "hidden",
+        ...(vitals && { vitals_enabled: true }),
         open_source: utm_source || arrival.source,
         ...(host && { referrer_host: host }),
         ...(utm_campaign && { open_campaign: utm_campaign }),
         ...(utm_medium && { open_medium: utm_medium }),
       })
     if (landing) emit("landing.opened")
+    // These measurements belong to the document that started them. Route
+    // changes must not attach a late interaction to a different opening.
+    if (vitals) {
+      documentVitals = observeVitals(vitals, (values) => {
+        emit("web.vitals", values)
+        if (pageController.signal.aborted) channel.flush()
+      })
+    }
     const watch = watchTargets(describe, emit, () => activeUntil)
 
     function sample(now: number, report: boolean) {
@@ -491,6 +519,7 @@ function create(options: Options) {
     }
     const switching = typeof user === "string"
     if (switching) {
+      endVitals()
       page?.close(id ? "switch" : "logout")
       clearVisit(options.endpoint, issuer)
       session = undefined
@@ -522,6 +551,7 @@ function create(options: Options) {
       page.resource.id === resource.id
     )
       return
+    if (!resource || navigation === "restore") endVitals()
     page?.close("navigate")
     page = resource ? openPage(resource) : undefined
     navigation = "spa"
@@ -548,6 +578,7 @@ function create(options: Options) {
   return {
     setTestMode(enabled: boolean) {
       if (signal.aborted || test === enabled) return
+      endVitals()
       page?.close("environment")
       page = undefined
       endTabVisit(options.endpoint, test)
@@ -572,6 +603,7 @@ function create(options: Options) {
     stop(forget = false) {
       if (signal.aborted) return
       clients.delete(options.endpoint)
+      endVitals()
       controller.abort()
       page?.close()
       page = undefined
