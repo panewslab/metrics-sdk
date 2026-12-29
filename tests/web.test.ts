@@ -1,7 +1,8 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import { elapsed } from "../web/observe.ts"
-import { createResourceReader, ResourceDisplayError } from "../web/resources.ts"
+import { createResourceReader, readRanking, ResourceDisplayError } from "../web/resources.ts"
+import { recordEvent } from "../web/browser.ts"
 import { acquisition, browserSession, clearVisit } from "../web/session.ts"
 import { credentials, transport } from "../web/transport.ts"
 import { DAY, maxBytes, validPacket, type Envelope } from "../web/protocol.ts"
@@ -31,6 +32,51 @@ test("a display sends only resource IDs and environment, with credentials reserv
     await Promise.all(requests.map((r) => r.json())),
     [false, false, true].map((test) => ({ ids: ["42"], test })),
   )
+})
+
+test("a ranking preserves server order and distinguishes unavailable from empty", async (t) => {
+  const url = "https://metrics.example.org/api/rankings/public"
+  const ranking = { ids: ["b", "a"], from: 1, to: 2, asOf: 2 }
+  const controller = new AbortController()
+  const request = t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+    assert.equal(input, url)
+    assert.deepEqual(init, {
+      credentials: "omit",
+      redirect: "error",
+      referrerPolicy: "no-referrer",
+      signal: controller.signal,
+    })
+    return Response.json(ranking)
+  })
+  assert.deepEqual(await readRanking(url, controller.signal), ranking)
+  request.mock.mockImplementationOnce(async () => new Response(null, { status: 404 }))
+  await assert.rejects(readRanking(url), (e) => e instanceof ResourceDisplayError && e.status === 404)
+  await assert.rejects(readRanking("http://example.org"), TypeError)
+})
+
+test("an action can be recorded without tracking visits, cookies, storage or an account", (t) => {
+  const endpoint = "https://metrics.example.org/api/collect/example"
+  const item = { resource: { type: "course", id: "42" }, refs: { lesson: { type: "lesson", id: "7" } } }
+  const requests: RequestInit[] = []
+  t.mock.method(globalThis, "fetch", async (_: RequestInfo | URL, init: RequestInit) => {
+    requests.push(init)
+    return new Response(null, { status: 202 })
+  })
+  assert.equal(recordEvent({ endpoint, consent: false }, "lesson.approved", item), false)
+  assert.equal(recordEvent({ endpoint }, "invalid event", item), false)
+  assert.equal(recordEvent({ endpoint, test: true }, "lesson.approved", item), true)
+  assert.equal(requests.length, 1)
+  const [request] = requests
+  assert.equal(request.credentials, "omit")
+  assert.equal(request.referrerPolicy, "no-referrer")
+  assert.equal(request.keepalive, true)
+  const body = JSON.parse(String(request.body))
+  assert.deepEqual(Object.keys(body).sort(), ["client", "dimensions", "events", "schema", "test"])
+  assert.equal(body.test, true)
+  assert.deepEqual(Object.keys(body.dimensions), ["sdk_version"])
+  const [{ at, event_id }] = body.events
+  assert.deepEqual(body.events, [{ at, event_id, event: "lesson.approved", ...item }])
+  assert.ok(validPacket(body, Date.now()))
 })
 
 test("a delayed diagnostic keeps only public stack locations and cannot invalidate a view batch", async () => {
