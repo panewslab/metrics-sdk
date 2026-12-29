@@ -161,6 +161,7 @@ function create(options: Options) {
   let page: ReturnType<typeof openPage> | undefined
   let navigation: "document" | "restore" | "spa" = "document"
   let sendVitals: (() => void) | undefined
+  let leaving = false
   // Register the shared bfcache reset before any client reopens its view.
   const claim = options.webVitals && (claimVitals ??= observeVitals(options.webVitals, window))
   if (claim) {
@@ -170,6 +171,7 @@ function create(options: Options) {
         if (document.hidden) {
           identify()
           sendVitals?.()
+          if (leaving) endDocument()
         }
       },
       { signal },
@@ -554,11 +556,19 @@ function create(options: Options) {
     page = resource ? openPage(resource) : undefined
     navigation = "spa"
   }
+  function endDocument() {
+    page?.close("pagehide")
+    page = undefined
+    sendVitals = undefined
+    leaving = false
+  }
   window.addEventListener(
     "pagehide",
     () => {
-      page?.close("pagehide")
-      page = undefined
+      // A visible page becomes hidden after pagehide. Let web-vitals finish
+      // in that transition so the final progress and measurements travel together.
+      if (sendVitals && !document.hidden) leaving = true
+      else endDocument()
     },
     { signal },
   )
