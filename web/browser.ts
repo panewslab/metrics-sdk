@@ -170,8 +170,8 @@ function create(options: Options) {
       () => {
         if (document.hidden) {
           identify()
-          sendVitals?.()
           if (leaving) endDocument()
+          else sendVitals?.()
         }
       },
       { signal },
@@ -557,6 +557,8 @@ function create(options: Options) {
     navigation = "spa"
   }
   function endDocument() {
+    // A client started while hidden can own an unsent document snapshot.
+    sendVitals?.()
     page?.close("pagehide")
     page = undefined
     sendVitals = undefined
