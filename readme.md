@@ -10,13 +10,13 @@ On first start, set `test` to `true` for development. The default is production.
 
 ### Show metrics in a list
 
-A server with a resource reader can look up the IDs on a page. Keep the reader token on that server and check which resources the visitor may see. Use the metric keys selected when issuing the reader.
+Use the display address from your Metrics project and the field names configured for it. The browser reads only the IDs on the current page, in batches of up to 100. No application server or server token is needed.
 
 ```html
 <div id="products">
   <div data-metrics-id="sku-42">
-    <a data-metrics-value="opens@1" target="_blank">—</a>
-    <span data-metrics-value="orders@1">—</span>
+    <a data-metrics-value="opens" target="_blank">—</a>
+    <span data-metrics-value="orders">—</span>
   </div>
 </div>
 ```
@@ -25,20 +25,15 @@ A server with a resource reader can look up the IDs on a page. Keep the reader t
 import { bindResourceValues } from "@panewslab/metrics-browser/resources"
 
 const list = bindResourceValues(document.querySelector("#products"), {
-  async load(ids, signal) {
-    const response = await fetch("/api/product-values", {
-      method: "POST",
-      signal,
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ids }),
-    })
-    if (!response.ok) throw Error("Could not read product metrics")
-    return response.json()
-  },
+  display: "https://metrics.example.org/api/display/store/products",
 })
 ```
 
-Return `{ rows: [{ id, href, values }] }` from your server. A value of zero is displayed. Missing results show a dash. Valid HTTPS links open the resource in the selected report. Use `data-metrics-link` on a separate anchor to keep its own text. The SDK watches added and recycled rows, batches up to 100 unique IDs per request and caches only the rendered page. The SDK cancels stale batches when rows leave the page. A batch times out after 10 seconds by default. Pass `timeoutMs` to adjust this deadline, `format` to customize values and `onError` to report failures. Read `data-metrics-state` to distinguish `loading`, `ready`, `empty` and `error`. Call `list.refresh()` after a scope change and `list.disconnect()` when unmounting. This module does not collect analytics or use browser storage. A standalone [v1.15.0.resources.js](https://metrics.panewslab.com/sdk/v1.15.0.resources.js) exposes `MetricsResources.bindResourceValues`.
+Use `test: true` for a test display. Requests omit cookies by default. Set `members: true` for a restricted display on the same site as Metrics. The visitor signs in to Metrics and needs access to the project. Only publish values that anyone may see. An origin list controls browser access and cannot keep published data private.
+
+You may supply `load(ids, signal)` instead of `display` to use an existing data source. Return a promise for `{ rows: [{ id, href, values }] }`. Keep private reader tokens out of browser code.
+
+A value of zero is displayed. Missing results show a dash. Valid HTTPS links open the resource in the selected report. Use `data-metrics-link` on a separate anchor to keep its own text. The SDK watches added and recycled rows, batches up to 100 unique IDs per request and caches only the rendered page. The SDK cancels stale batches when rows leave the page. A batch times out after 10 seconds by default. Set `timeoutMs` to a whole number of milliseconds from 1 through 2,147,483,647. Other values, including Infinity, throw a RangeError. Use `format` to customize values and `onError` to report failures. Read `data-metrics-state` to distinguish `loading`, `ready`, `empty` and `error`. Call `list.refresh()` after a scope change and `list.disconnect()` when unmounting. This module does not collect analytics or use browser storage. A standalone [v1.15.0.resources.js](https://metrics.panewslab.com/sdk/v1.15.0.resources.js) exposes `MetricsResources.bindResourceValues`.
 
 ### Collect events
 
