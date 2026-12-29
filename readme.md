@@ -113,7 +113,7 @@ const metrics = start({ endpoint, webVitals: { onCLS, onINP, onLCP } })
 
 Each document load or back/forward cache restore gets one opening. When the document becomes hidden, a single `web.vitals` update carries the available `lcp_ms`, `inp_ms` and unitless `cls` values. Keep the highest `vital_revision` per opening. An absent measurement is unknown, including INP on visits without an eligible interaction. No element text, selectors, entry URLs or performance entries are sent.
 
-Client-side route changes keep the original document as the measurement owner. Entering an excluded route, switching accounts or environments, or stopping the client ends reporting for that opening.
+Client-side route changes keep the original document as the measurement owner. Entering an excluded route, switching accounts or environments, or stopping the client ends reporting for that opening. Restarting the same endpoint in the same document cannot assign the cumulative values to a new visitor. Each endpoint can claim a fresh opening after a full load or a back/forward cache restore.
 
 ## iOS
 

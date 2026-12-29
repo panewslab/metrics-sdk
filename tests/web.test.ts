@@ -130,26 +130,32 @@ test("document metrics coalesce latest values, omit missing observations and det
       inp = callback
     },
   }
+  const page = new EventTarget() as Window
+  const claim = observeVitals(observers, page)
   const snapshots: Record<string, number>[] = []
-  const initial = observeVitals(observers, (values) => snapshots.push(values))
+  const save = (values: Record<string, number>) => snapshots.push(values)
+  const first = claim("shop", save)!
   cls({ value: 0 })
   lcp({ value: 2364, entries: [{ name: "private" }] })
-  initial.flush()
+  first()
+  const late = claim("team", save)!
+  late()
   inp({ value: 600 })
   inp({ value: 384 })
-  initial.flush()
+  first()
   inp({ value: 384 })
-  initial.flush()
-  cls({ value: 0.2 })
-  initial.stop()
-  const restore = observeVitals(observers, (values) => snapshots.push(values))
+  first()
+  assert.equal(claim("shop", save), undefined)
+  page.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true }))
+  const restore = claim("shop", save)!
   cls({ value: 0 })
-  restore.flush()
-  restore.stop()
+  late()
+  restore()
   assert.equal(registrations, 1)
   assert.deepEqual(snapshots, [
-    { cls: 0, lcp_ms: 2364, vital_revision: 1 },
-    { cls: 0, lcp_ms: 2364, inp_ms: 384, vital_revision: 2 },
+    { cls: 0, lcp_ms: 2364, vital_revision: 2 },
+    { cls: 0, lcp_ms: 2364, vital_revision: 2 },
+    { cls: 0, lcp_ms: 2364, inp_ms: 384, vital_revision: 4 },
     { cls: 0, vital_revision: 1 },
   ])
 })
