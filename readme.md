@@ -35,7 +35,7 @@ For lists with custom rendering, call `const read = createResourceReader({ displ
 
 You may supply `load(ids, signal)` instead of `display` to use an existing data source. Return a promise for `{ rows: [{ id, href, values }] }`. Keep private reader tokens out of browser code.
 
-A value of zero is displayed. Missing results show a dash. Valid HTTPS links open the resource overview. Use `data-metrics-link` on a separate anchor to keep its own text. The SDK watches added and recycled rows, batches up to 100 unique IDs per request and caches only the rendered page. The SDK cancels stale batches when rows leave the page. A batch times out after 10 seconds by default. Set `timeoutMs` to a whole number of milliseconds from 1 through 2,147,483,647. Other values, including Infinity, throw a RangeError. Use `format` to customize values and `onError` to report failures. Read `data-metrics-state` to distinguish `loading`, `ready`, `empty` and `error`. Call `list.refresh()` after a scope change and `list.disconnect()` when unmounting. This module does not collect analytics or use browser storage. A standalone [v1.16.0.resources.js](https://metrics.panewslab.com/sdk/v1.16.0.resources.js) exposes `MetricsResources.bindResourceValues`.
+A value of zero is displayed. Missing results show a dash. Valid HTTPS links open the resource overview. Use `data-metrics-link` on a separate anchor to keep its own text. The SDK watches added and recycled rows, batches up to 100 unique IDs per request and caches only the rendered page. The SDK cancels stale batches when rows leave the page. A batch times out after 10 seconds by default. Set `timeoutMs` to a whole number of milliseconds from 1 through 2,147,483,647. Other values, including Infinity, throw a RangeError. Use `format` to customize values and `onError` to report failures. Read `data-metrics-state` to distinguish `loading`, `ready`, `empty` and `error`. Call `list.refresh()` after a scope change and `list.disconnect()` when unmounting. This module does not collect analytics or use browser storage. A standalone [v1.17.0.resources.js](https://metrics.panewslab.com/sdk/v1.17.0.resources.js) exposes `MetricsResources.bindResourceValues`.
 
 ### Public rankings
 
@@ -65,7 +65,7 @@ recordEvent({ endpoint, test: true, consent }, "lesson.approved", {
 ### Collect events
 
 ```sh
-npm install https://metrics.panewslab.com/sdk/v1.16.0.tgz
+npm install https://metrics.panewslab.com/sdk/v1.17.0.tgz
 ```
 
 ```js
@@ -80,7 +80,7 @@ const metrics = start({
 })
 ```
 
-For a plain script, load [v1.16.0.js](https://metrics.panewslab.com/sdk/v1.16.0.js) with `defer` and call `window.MetricsV1.start`. The SDK starts the initial page automatically. Call `metrics?.navigate()` once after each client-side navigation has rendered.
+For a plain script, load [v1.17.0.js](https://metrics.panewslab.com/sdk/v1.17.0.js) with `defer` and call `window.MetricsV1.start`. The SDK starts the initial page automatically. Call `metrics?.navigate()` once after each client-side navigation has rendered.
 
 ```html
 <main data-metrics-page="42" data-metrics-type="product" data-metrics-title="Daypack">
@@ -100,9 +100,24 @@ For a plain script, load [v1.16.0.js](https://metrics.panewslab.com/sdk/v1.16.0.
 
 Default page IDs use the origin and path. Query strings and fragments are excluded from resource links. Return `undefined` from `resolve` to skip private routes. Use `pageTitle` or `data-metrics-title` only for public names. [Web options](web/index.d.ts) include custom resource resolution and signed identity.
 
+### Core Web Vitals
+
+To measure page loading, interaction latency and visual stability, install [web-vitals](https://github.com/GoogleChrome/web-vitals) and pass its observers when starting the client. The default bundle has no dependency on it.
+
+```js
+import { onCLS, onINP, onLCP } from "web-vitals"
+import { start } from "@panewslab/metrics-browser"
+
+const metrics = start({ endpoint, webVitals: { onCLS, onINP, onLCP } })
+```
+
+Each document load or back/forward cache restore gets one opening. When the document becomes hidden, a single `web.vitals` update carries the available `lcp_ms`, `inp_ms` and unitless `cls` values. Keep the highest `vital_revision` per opening. An absent measurement is unknown, including INP on visits without an eligible interaction. No element text, selectors, entry URLs or performance entries are sent.
+
+Client-side route changes keep the original document as the measurement owner. Entering an excluded route, switching accounts or environments, or stopping the client ends reporting for that opening. Restarting the same endpoint in the same document cannot assign the cumulative values to a new visitor. Each endpoint can claim a fresh opening after a full load or a back/forward cache restore.
+
 ## iOS
 
-Download the [Swift package](https://metrics.panewslab.com/sdk/swift/panewslab/metrics/1.16.0.zip), extract it and use **Add Local** in Xcode to link `Metrics`. The package requires iOS 13+ and Swift 5.9+. Some SwiftPM versions cannot resolve Git URLs with 64-character commit IDs.
+Download the [Swift package](https://metrics.panewslab.com/sdk/swift/panewslab/metrics/1.17.0.zip), extract it and use **Add Local** in Xcode to link `Metrics`. The package requires iOS 13+ and Swift 5.9+. Some SwiftPM versions cannot resolve Git URLs with 64-character commit IDs.
 
 For a versioned dependency in another Swift package, configure the registry in your package directory.
 
@@ -112,7 +127,7 @@ swift package-registry set --scope panewslab https://metrics.panewslab.com/sdk/s
 
 ```swift
 // In Package.swift, add to dependencies
-.package(id: "panewslab.metrics", exact: "1.16.0")
+.package(id: "panewslab.metrics", exact: "1.17.0")
 // In your target's dependencies
 .product(name: "Metrics", package: "panewslab.metrics")
 ```
@@ -150,7 +165,7 @@ maven {
 }
 ```
 
-Add `implementation("com.panewslab:metrics-android:1.16.0")` to the app's dependencies. Requires Android API 23+.
+Add `implementation("com.panewslab:metrics-android:1.17.0")` to the app's dependencies. Requires Android API 23+.
 
 ```kotlin
 import com.panewslab.metrics.Metrics

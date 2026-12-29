@@ -10,6 +10,7 @@ import { content, documentTiming, elapsed, watchTargets } from "./observe.ts"
 import { browserSession, clearVisit, endTabVisit, type Attribution } from "./session.ts"
 import { credentials, transport } from "./transport.ts"
 import { diagnostics, exception } from "./diagnostics.ts"
+import { observeVitals } from "./vitals.ts"
 
 import type { Binding, Options, EventOptions, Item, Client } from "./index.d.ts"
 const failed = { identity_status: "account_failed" } as const
@@ -82,8 +83,9 @@ function defaultItem(el: HTMLElement): Item | undefined {
   if (namePattern.test(type)) return { resource: { type, id } }
 }
 
+let claimVitals: ReturnType<typeof observeVitals> | undefined
 const clients = new Map<string, Client>()
-const sdk = { sdk_version: "1.16.0" }
+const sdk = { sdk_version: "1.17.0" }
 
 function optedOut(options: EventOptions) {
   return (
@@ -158,6 +160,23 @@ function create(options: Options) {
   const { signal } = controller
   let page: ReturnType<typeof openPage> | undefined
   let navigation: "document" | "restore" | "spa" = "document"
+  let sendVitals: (() => void) | undefined
+  let leaving = false
+  // Register the shared bfcache reset before any client reopens its view.
+  const claim = options.webVitals && (claimVitals ??= observeVitals(options.webVitals, window))
+  if (claim) {
+    document.addEventListener(
+      "visibilitychange",
+      () => {
+        if (document.hidden) {
+          identify()
+          if (leaving) endDocument()
+          else sendVitals?.()
+        }
+      },
+      { signal },
+    )
+  }
 
   function bindAccount(device?: string) {
     const current = credentials(user, device, options.sign, () => {
@@ -267,11 +286,20 @@ function create(options: Options) {
     }
     clock.update(origin, activeUntil, showing)
     const { utm_source, utm_campaign, utm_medium } = arrival.dimensions
+    const documentLoad = !reason && navigation !== "spa"
+    // Measurements belong to this document, including later SPA routes.
+    if (documentLoad && claim) {
+      sendVitals = claim(options.endpoint, (values) => {
+        emit("web.vitals", values)
+        if (pageController.signal.aborted) channel.flush()
+      })
+    }
     if (reason) emit("view.resumed", { reason, initial_visibility: showing ? "visible" : "hidden" })
     else
       emit(opening, {
         ...(navigation === "document" ? documentTiming(origin) : { navigation }),
         initial_visibility: showing ? "visible" : "hidden",
+        ...(documentLoad && sendVitals && { vitals_enabled: true }),
         open_source: utm_source || arrival.source,
         ...(host && { referrer_host: host }),
         ...(utm_campaign && { open_campaign: utm_campaign }),
@@ -491,6 +519,7 @@ function create(options: Options) {
     }
     const switching = typeof user === "string"
     if (switching) {
+      sendVitals = undefined
       page?.close(id ? "switch" : "logout")
       clearVisit(options.endpoint, issuer)
       session = undefined
@@ -522,15 +551,26 @@ function create(options: Options) {
       page.resource.id === resource.id
     )
       return
+    if (!resource || navigation === "restore") sendVitals = undefined
     page?.close("navigate")
     page = resource ? openPage(resource) : undefined
     navigation = "spa"
   }
+  function endDocument() {
+    // A client started while hidden can own an unsent document snapshot.
+    sendVitals?.()
+    page?.close("pagehide")
+    page = undefined
+    sendVitals = undefined
+    leaving = false
+  }
   window.addEventListener(
     "pagehide",
     () => {
-      page?.close("pagehide")
-      page = undefined
+      // A visible page becomes hidden after pagehide. Let web-vitals finish
+      // in that transition so the final progress and measurements travel together.
+      if (sendVitals && !document.hidden) leaving = true
+      else endDocument()
     },
     { signal },
   )
@@ -548,6 +588,7 @@ function create(options: Options) {
   return {
     setTestMode(enabled: boolean) {
       if (signal.aborted || test === enabled) return
+      sendVitals = undefined
       page?.close("environment")
       page = undefined
       endTabVisit(options.endpoint, test)
@@ -572,6 +613,7 @@ function create(options: Options) {
     stop(forget = false) {
       if (signal.aborted) return
       clients.delete(options.endpoint)
+      sendVitals = undefined
       controller.abort()
       page?.close()
       page = undefined
