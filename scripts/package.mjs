@@ -32,9 +32,16 @@ async function browser() {
       }),
       build({
         ...options,
-        entryPoints: ["web/protocol.ts"],
+        entryPoints: ["web/protocol.ts", "web/resources.ts"],
         format: "esm",
-        outfile: join(staging, "protocol.js"),
+        outdir: staging,
+      }),
+      build({
+        ...options,
+        entryPoints: ["web/resources.ts"],
+        format: "iife",
+        globalName: "MetricsResources",
+        outfile: join(out, `v${version}.resources.js`),
       }),
     ])
     run("tsc", [
@@ -50,6 +57,7 @@ async function browser() {
       "--outDir",
       staging,
       "web/protocol.ts",
+      "web/resources.ts",
     ])
     const manifest = {
       name,
@@ -61,6 +69,7 @@ async function browser() {
       types: "./index.d.ts",
       exports: {
         ".": { types: "./index.d.ts", default: "./index.js" },
+        "./resources": { types: "./resources.d.ts", default: "./resources.js" },
         "./protocol": { types: "./protocol.d.ts", default: "./protocol.js" },
       },
     }

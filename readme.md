@@ -8,8 +8,42 @@ On first start, set `test` to `true` for development. The default is production.
 
 ## Web
 
+### Show metrics in a list
+
+A server with a resource reader can look up the IDs on a page. Keep the reader token on that server and check which resources the visitor may see. Use the metric keys selected when issuing the reader.
+
+```html
+<div id="products">
+  <div data-metrics-id="sku-42">
+    <a data-metrics-value="opens@1" target="_blank">—</a>
+    <span data-metrics-value="orders@1">—</span>
+  </div>
+</div>
+```
+
+```js
+import { bindResourceValues } from "@panewslab/metrics-browser/resources"
+
+const list = bindResourceValues(document.querySelector("#products"), {
+  async load(ids, signal) {
+    const response = await fetch("/api/product-values", {
+      method: "POST",
+      signal,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ids }),
+    })
+    if (!response.ok) throw Error("Could not read product metrics")
+    return response.json()
+  },
+})
+```
+
+Return `{ rows: [{ id, href, values }] }` from your server. A value of zero is displayed. Missing results show a dash. HTTPS links open the corresponding resource overview. Use `data-metrics-link` on a separate anchor to keep its own text. The SDK watches added and recycled rows, batches up to 100 unique IDs per request and caches only the rendered page. Call `list.refresh()` after a scope change and `list.disconnect()` when unmounting. This module does not collect analytics or use browser storage. A standalone [v1.15.0.resources.js](https://metrics.panewslab.com/sdk/v1.15.0.resources.js) exposes `MetricsResources.bindResourceValues`.
+
+### Collect events
+
 ```sh
-npm install https://metrics.panewslab.com/sdk/v1.14.1.tgz
+npm install https://metrics.panewslab.com/sdk/v1.15.0.tgz
 ```
 
 ```js
@@ -24,7 +58,7 @@ const metrics = start({
 })
 ```
 
-For a plain script, load [v1.14.1.js](https://metrics.panewslab.com/sdk/v1.14.1.js) with `defer` and call `window.MetricsV1.start`. The SDK starts the initial page automatically. Call `metrics?.navigate()` once after each client-side navigation has rendered.
+For a plain script, load [v1.15.0.js](https://metrics.panewslab.com/sdk/v1.15.0.js) with `defer` and call `window.MetricsV1.start`. The SDK starts the initial page automatically. Call `metrics?.navigate()` once after each client-side navigation has rendered.
 
 ```html
 <main data-metrics-page="42" data-metrics-type="product" data-metrics-title="Daypack">
@@ -46,7 +80,7 @@ Default page IDs use the origin and path. Query strings and fragments are exclud
 
 ## iOS
 
-Download the [Swift package](https://metrics.panewslab.com/sdk/swift/panewslab/metrics/1.14.1.zip), extract it and use **Add Local** in Xcode to link `Metrics`. The package requires iOS 13+ and Swift 5.9+. Some SwiftPM versions cannot resolve Git URLs with 64-character commit IDs.
+Download the [Swift package](https://metrics.panewslab.com/sdk/swift/panewslab/metrics/1.15.0.zip), extract it and use **Add Local** in Xcode to link `Metrics`. The package requires iOS 13+ and Swift 5.9+. Some SwiftPM versions cannot resolve Git URLs with 64-character commit IDs.
 
 For a versioned dependency in another Swift package, configure the registry in your package directory.
 
@@ -56,7 +90,7 @@ swift package-registry set --scope panewslab https://metrics.panewslab.com/sdk/s
 
 ```swift
 // In Package.swift, add to dependencies
-.package(id: "panewslab.metrics", exact: "1.14.1")
+.package(id: "panewslab.metrics", exact: "1.15.0")
 // In your target's dependencies
 .product(name: "Metrics", package: "panewslab.metrics")
 ```
@@ -94,7 +128,7 @@ maven {
 }
 ```
 
-Add `implementation("com.panewslab:metrics-android:1.14.1")` to the app's dependencies. Requires Android API 23+.
+Add `implementation("com.panewslab:metrics-android:1.15.0")` to the app's dependencies. Requires Android API 23+.
 
 ```kotlin
 import com.panewslab.metrics.Metrics
