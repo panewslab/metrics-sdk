@@ -1,10 +1,37 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import { elapsed } from "../web/observe.ts"
+import { createResourceReader, ResourceDisplayError } from "../web/resources.ts"
 import { acquisition, browserSession, clearVisit } from "../web/session.ts"
 import { credentials, transport } from "../web/transport.ts"
 import { DAY, maxBytes, validPacket, type Envelope } from "../web/protocol.ts"
 import { exception, scriptFile } from "../web/diagnostics.ts"
+
+test("a display sends only resource IDs and environment, with credentials reserved for members and test data", async (t) => {
+  const display = "https://metrics.example.org/api/display/shop/products"
+  const requests: Request[] = []
+  t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+    requests.push(new Request(input, init))
+    return requests.length === 3 ? new Response(null, { status: 401 }) : Response.json({ rows: [] })
+  })
+  for (const opts of [{}, { members: true }]) await createResourceReader({ display, ...opts })(["42"])
+  await assert.rejects(
+    createResourceReader({ display, test: true })(["42"]),
+    (e) => e instanceof ResourceDisplayError && e.status === 401,
+  )
+  assert.deepEqual(
+    requests.map((r) => [r.credentials, r.referrerPolicy, r.redirect]),
+    [
+      ["omit", "no-referrer", "error"],
+      ["include", "no-referrer", "error"],
+      ["include", "no-referrer", "error"],
+    ],
+  )
+  assert.deepEqual(
+    await Promise.all(requests.map((r) => r.json())),
+    [false, false, true].map((test) => ({ ids: ["42"], test })),
+  )
+})
 
 test("a delayed diagnostic keeps only public stack locations and cannot invalidate a view batch", async () => {
   const ex = new TypeError("private customer input")

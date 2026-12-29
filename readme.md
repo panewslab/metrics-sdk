@@ -8,8 +8,39 @@ On first start, set `test` to `true` for development. The default is production.
 
 ## Web
 
+### Show metrics in a list
+
+Use the display address from your Metrics project and the field names configured for it. The browser reads only the IDs on the current page, in batches of up to 100. No application server or server token is needed.
+
+```html
+<div id="products">
+  <div data-metrics-id="sku-42">
+    <a data-metrics-value="opens" target="_blank">—</a>
+    <span data-metrics-value="orders">—</span>
+  </div>
+</div>
+```
+
+```js
+import { bindResourceValues } from "@panewslab/metrics-browser/resources"
+
+const list = bindResourceValues(document.querySelector("#products"), {
+  display: "https://metrics.example.org/api/display/store/products",
+})
+```
+
+Public production values are read without cookies. Set `members: true` for a restricted display. Setting `test: true` uses the same display address and always requires developer or administrator access. Both restricted and test requests include the viewer's Metrics session and require a site that shares the same registrable domain and HTTPS scheme as Metrics. Only publish values that anyone may see. An origin list controls browser access and cannot keep published data private.
+
+For lists with custom rendering, call `const read = createResourceReader({ display })` from the same module, then `const { rows } = await read(["sku-42"], signal)`. Supply up to 100 IDs. The abort signal is optional.
+
+You may supply `load(ids, signal)` instead of `display` to use an existing data source. Return a promise for `{ rows: [{ id, href, values }] }`. Keep private reader tokens out of browser code.
+
+A value of zero is displayed. Missing results show a dash. Valid HTTPS links open the resource overview. Use `data-metrics-link` on a separate anchor to keep its own text. The SDK watches added and recycled rows, batches up to 100 unique IDs per request and caches only the rendered page. The SDK cancels stale batches when rows leave the page. A batch times out after 10 seconds by default. Set `timeoutMs` to a whole number of milliseconds from 1 through 2,147,483,647. Other values, including Infinity, throw a RangeError. Use `format` to customize values and `onError` to report failures. Read `data-metrics-state` to distinguish `loading`, `ready`, `empty` and `error`. Call `list.refresh()` after a scope change and `list.disconnect()` when unmounting. This module does not collect analytics or use browser storage. A standalone [v1.15.0.resources.js](https://metrics.panewslab.com/sdk/v1.15.0.resources.js) exposes `MetricsResources.bindResourceValues`.
+
+### Collect events
+
 ```sh
-npm install https://metrics.panewslab.com/sdk/v1.14.1.tgz
+npm install https://metrics.panewslab.com/sdk/v1.15.0.tgz
 ```
 
 ```js
@@ -24,7 +55,7 @@ const metrics = start({
 })
 ```
 
-For a plain script, load [v1.14.1.js](https://metrics.panewslab.com/sdk/v1.14.1.js) with `defer` and call `window.MetricsV1.start`. The SDK starts the initial page automatically. Call `metrics?.navigate()` once after each client-side navigation has rendered.
+For a plain script, load [v1.15.0.js](https://metrics.panewslab.com/sdk/v1.15.0.js) with `defer` and call `window.MetricsV1.start`. The SDK starts the initial page automatically. Call `metrics?.navigate()` once after each client-side navigation has rendered.
 
 ```html
 <main data-metrics-page="42" data-metrics-type="product" data-metrics-title="Daypack">
@@ -46,7 +77,7 @@ Default page IDs use the origin and path. Query strings and fragments are exclud
 
 ## iOS
 
-Download the [Swift package](https://metrics.panewslab.com/sdk/swift/panewslab/metrics/1.14.1.zip), extract it and use **Add Local** in Xcode to link `Metrics`. The package requires iOS 13+ and Swift 5.9+. Some SwiftPM versions cannot resolve Git URLs with 64-character commit IDs.
+Download the [Swift package](https://metrics.panewslab.com/sdk/swift/panewslab/metrics/1.15.0.zip), extract it and use **Add Local** in Xcode to link `Metrics`. The package requires iOS 13+ and Swift 5.9+. Some SwiftPM versions cannot resolve Git URLs with 64-character commit IDs.
 
 For a versioned dependency in another Swift package, configure the registry in your package directory.
 
@@ -56,7 +87,7 @@ swift package-registry set --scope panewslab https://metrics.panewslab.com/sdk/s
 
 ```swift
 // In Package.swift, add to dependencies
-.package(id: "panewslab.metrics", exact: "1.14.1")
+.package(id: "panewslab.metrics", exact: "1.15.0")
 // In your target's dependencies
 .product(name: "Metrics", package: "panewslab.metrics")
 ```
@@ -94,7 +125,7 @@ maven {
 }
 ```
 
-Add `implementation("com.panewslab:metrics-android:1.14.1")` to the app's dependencies. Requires Android API 23+.
+Add `implementation("com.panewslab:metrics-android:1.15.0")` to the app's dependencies. Requires Android API 23+.
 
 ```kotlin
 import com.panewslab.metrics.Metrics

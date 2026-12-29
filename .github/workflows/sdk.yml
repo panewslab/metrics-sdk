@@ -36,7 +36,7 @@ jobs:
           cd "dist/$version"
           sha256sum --check --quiet sha256sums.txt
           mkdir assets
-          cp "v$version.js" "v$version.tgz" "metrics-ios-$version.zip" \
+          cp "v$version.js" "v$version.resources.js" "v$version.tgz" "metrics-ios-$version.zip" \
             maven/com/panewslab/metrics-android/"$version"/*.{aar,jar,module,pom} assets/
           cd assets
           sha256sum * > sha256sums.txt
@@ -94,5 +94,5 @@ jobs:
           printf '%s\n' "$latest" "$VERSION" | sort -VC
           gh release create "$VERSION" --target "$GITHUB_SHA" --generate-notes \
             --title "Metrics SDKs $VERSION" --notes "[Installation and usage](https://github.com/$GH_REPO/blob/$VERSION/readme.md)" \
-            "v$VERSION.js" "v$VERSION.tgz" "metrics-ios-$VERSION.zip" \
+            "v$VERSION.js" "v$VERSION.resources.js" "v$VERSION.tgz" "metrics-ios-$VERSION.zip" \
             "metrics-android-$VERSION".{aar,module,pom} "metrics-android-$VERSION-sources.jar" sha256sums.txt
