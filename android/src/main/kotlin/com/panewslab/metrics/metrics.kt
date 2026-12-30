@@ -26,6 +26,7 @@ class Metrics private constructor(
     private val diagnostics: Boolean,
     test: Boolean,
     private val userId: (() -> String?)?,
+    private val sign: IdentitySigner?,
     private var source: String
 ) : Application.ActivityLifecycleCallbacks {
     companion object {
@@ -45,7 +46,7 @@ class Metrics private constructor(
             diagnostics: Boolean = false,
             source: String = "direct",
             userId: (() -> String?)? = null
-        ): Metrics = start(application, endpoint, diagnostics, null, source, userId)
+        ): Metrics = start(application, endpoint, diagnostics, null, source, null, userId)
 
         @JvmStatic
         fun start(
@@ -55,6 +56,18 @@ class Metrics private constructor(
             test: Boolean?,
             source: String = "direct",
             userId: (() -> String?)? = null
+        ): Metrics = start(application, endpoint, diagnostics, test, source, null, userId)
+
+        @JvmStatic
+        @JvmOverloads
+        fun start(
+            application: Application,
+            endpoint: String,
+            diagnostics: Boolean = false,
+            test: Boolean? = null,
+            source: String = "direct",
+            sign: IdentitySigner?,
+            userId: (() -> String?)? = null
         ): Metrics {
             val url = URL(endpoint)
             require(url.protocol == "https" && url.host.isNotEmpty() && url.userInfo == null && url.query == null && url.ref == null)
@@ -62,7 +75,7 @@ class Metrics private constructor(
             require(UUID.fromString(id).toString().equals(id, ignoreCase = true))
             return synchronized(clients) {
                 clients[endpoint]?.apply { if (test != null) setTestMode(test) }
-                    ?: Metrics(application, url, diagnostics, test ?: false, userId, source).also { clients[endpoint] = it }
+                    ?: Metrics(application, url, diagnostics, test ?: false, userId, sign, source).also { clients[endpoint] = it }
             }
         }
     }
@@ -75,6 +88,8 @@ class Metrics private constructor(
     private lateinit var outbox: Outbox
     private var crashes: Crashes? = null
     private var heartbeat: ScheduledFuture<*>? = null
+    private var renewal: ScheduledFuture<*>? = null
+    @Volatile private var signing: String? = null
     private var started = 0
     @Volatile private var stopped = false
 
@@ -99,7 +114,7 @@ class Metrics private constructor(
         val build = if (Build.VERSION.SDK_INT >= 28) pkg.longVersionCode else pkg.versionCode.toLong()
         val tablet = application.resources.configuration.smallestScreenWidthDp >= 600
         val environment = JSONObject()
-            .put("sdk_version", "1.19.0")
+            .put("sdk_version", "1.20.0")
             .put("app_version", pkg.versionName?.takeIf(scalar::matches))
             .put("app_build", build.toString())
             .put("os", "Android")
@@ -112,7 +127,9 @@ class Metrics private constructor(
             installationId, environment, language,
             emit = { headers, event -> write { outbox.append(headers, event) } },
             remember = { crashes?.update(it) },
-            test = test
+            test = test,
+            renewable = sign != null,
+            scheduleRenewal = ::scheduleRenewal
         )
         session.start()
         outbox.flush()
@@ -177,6 +194,25 @@ class Metrics private constructor(
 
     fun flush() = capture { outbox.flush() }
 
+    private fun scheduleRenewal(next: Renewal?) {
+        renewal?.cancel(false)
+        renewal = next?.let {
+            serial.schedule({ session.renew(now()) }, it.delay, TimeUnit.MILLISECONDS)
+        }
+        if (signing == next?.request) return
+        signing = next?.request
+        val request = next?.request ?: return
+        val signer = sign ?: return
+        Handler(Looper.getMainLooper()).post {
+            if (!stopped && signing == request) {
+                val complete: (IdentityProof?) -> Unit = { proof ->
+                    capture { session.signed(request, proof, it) }
+                }
+                try { signer.sign(installationId, complete) } catch (_: Exception) { complete(null) }
+            }
+        }
+    }
+
     private fun schedule() {
         heartbeat?.cancel(false)
         if (!session.visibleScreen) return
@@ -223,6 +259,7 @@ class Metrics private constructor(
             sender.close()
             serial.execute {
                 heartbeat?.cancel(false)
+                renewal?.cancel(false)
                 crashes?.close()
                 if (::outbox.isInitialized) outbox.close()
                 if (forget) folder.deleteRecursively()

@@ -117,6 +117,7 @@ struct Headers: Codable, Equatable {
   var session_id: UUID?
   var actor_id: String?
   var proof: IdentityProof?
+  var identity_status: String?
   var client = "ios"
   var source = "direct"
   let language: String

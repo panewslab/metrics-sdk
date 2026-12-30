@@ -9,6 +9,53 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ClientTest {
+    @Test fun proofsFollowTheLoginRatherThanTheForegroundOrTheUpload() {
+        val rows = mutableListOf<Pair<JSONObject, String>>()
+        var renewal: Renewal? = null
+        val session = Session(uuid(), JSONObject(), "en", { h, e -> rows += JSONObject(h) to e.getString("event") },
+            {}, renewable = true, scheduleRenewal = { renewal = it })
+        fun at(ms: Long) = Time(ms, ms)
+        fun proof(expires: Long, id: String = "alice") = IdentityProof(id, expires, "a".repeat(86))
+        fun purchase(ms: Long): JSONObject {
+            session.track("purchase", emptyMap(), null, emptyMap(), at(ms))
+            return rows.last().first
+        }
+
+        session.identify("alice", null, at(0))
+        session.foreground(at(0))
+        val first = renewal!!.request!!
+        assertEquals("sign_pending", rows.single().first.getString("identity_status"))
+        session.signed(first, proof(900_000), at(500))
+        assertEquals(839_500L, renewal!!.delay)
+        session.background(at(2_000))
+        assertNull(renewal)
+        session.identify("alice", null, at(3_000))
+        session.foreground(at(3_000))
+        val before = purchase(3_100)
+        assertEquals(900_000L, before.getJSONObject("proof").getLong("expires"))
+
+        session.renew(at(840_000))
+        val second = renewal!!.request!!
+        session.signed(second, proof(1_740_000), at(840_500))
+        val order = purchase(960_000)
+        assertEquals(1_740_000L, order.getJSONObject("proof").getLong("expires"))
+        assertEquals(before.getString("session_id"), order.getString("session_id"))
+        assertEquals(1, rows.count { it.second == "identity.bound" })
+
+        session.renew(at(1_680_000))
+        val late = renewal!!.request!!
+        session.identify(null, null, at(1_681_000))
+        session.identify("alice", null, at(1_682_000))
+        session.signed(late, proof(2_400_000), at(1_683_000))
+        val pending = purchase(1_683_500)
+        assertFalse(pending.has("proof") || pending.has("actor_id"))
+        session.renew(at(1_692_000))
+        assertEquals("sign_timeout", purchase(1_693_000).getString("identity_status"))
+        session.renew(at(1_722_000))
+        session.signed(renewal!!.request!!, proof(2_400_000, "other"), at(1_722_500))
+        assertEquals("sign_mismatch", purchase(1_723_000).getString("identity_status"))
+    }
+
     @Test fun foregroundTimeAndAccountChanges() {
         val rows = mutableListOf<Pair<JSONObject, JSONObject>>()
         val session = Session(uuid(), JSONObject(), "en", { h, e -> rows.add(JSONObject(h) to e) }, {})

@@ -25,6 +25,10 @@ final class Session {
   typealias Remember = (Snapshot) -> Void
 
   private var headers: Headers
+  private let renewable: Bool
+  private let scheduleRenewal: (Renewal?) -> Void
+  private var account: Account?
+  private var bound = false
   private let emit: Emit
   private let remember: Remember
   private var view: UUID?
@@ -36,7 +40,12 @@ final class Session {
   private var opened = false
   var visibleScreen: Bool { active && view != nil }
 
-  init(headers: Headers, emit: @escaping Emit, remember: @escaping Remember) {
+  init(
+    headers: Headers, emit: @escaping Emit, remember: @escaping Remember,
+    renewable: Bool = false, scheduleRenewal: @escaping (Renewal?) -> Void = { _ in }
+  ) {
+    self.renewable = renewable
+    self.scheduleRenewal = scheduleRenewal
     self.headers = headers
     self.emit = emit
     self.remember = remember
@@ -52,6 +61,7 @@ final class Session {
     let fresh = headers.session_id == nil || hidden.map { time.at - $0 >= 1_800_000 } == true
     active = true
     hidden = nil
+    if account != nil { renew(time, notify: false) }
     if fresh {
       begin(time, source: source)
     } else if view == nil {
@@ -82,26 +92,39 @@ final class Session {
 
   func identify(_ id: String?, proof: IdentityProof?, time: Instant) {
     let next = id?.validID == true ? id : nil
-    let signed = proof?.id == next && proof?.valid == true ? proof : nil
-    let previous = headers.actor_id ?? headers.proof?.id
-    guard previous != next || headers.proof != signed else { return }
-    let switching = previous != nil && previous != next
+    let changed = account?.id != next
+    guard changed || proof != nil else { return }
+    let switching = changed && account != nil
     if switching {
       progress(time, reason: next == nil ? "logout" : "switch", terminal: true)
       headers.session_id = nil
       view = nil
     }
-    headers.actor_id = signed == nil ? next : nil
-    headers.proof = signed
-    if switching && active {
-      begin(time, source: "resume", resume: true)
-    } else {
-      snapshot(time)
-      if active && next != nil {
-        emit(
-          headers,
-          Event(event: "identity.bound", at: time.at, view_id: view, resource: screen?.resource))
-      }
+    if changed {
+      account = next.map { Account($0, renewable: renewable) }
+      bound = false
+    }
+    if let proof { account?.accept(proof, now: time.at) }
+    renew(time, notify: !switching)
+    if switching && active { begin(time, source: "resume", resume: true) }
+  }
+
+  func signed(_ request: UUID, proof: IdentityProof?, time: Instant) {
+    if account?.accept(proof, now: time.at, request: request) == true { renew(time) }
+  }
+
+  func renew(_ time: Instant, notify: Bool = true) {
+    scheduleRenewal(active ? account?.advance(time.at) : nil)
+    headers.proof = account?.proof
+    headers.identity_status = account?.issue
+    headers.actor_id = headers.proof == nil && headers.identity_status == nil ? account?.id : nil
+    snapshot(time)
+    guard !bound, let account, account.issue == nil else { return }
+    bound = true
+    if active && notify {
+      emit(
+        headers,
+        Event(event: "identity.bound", at: time.at, view_id: view, resource: screen?.resource))
     }
   }
 
@@ -137,6 +160,8 @@ final class Session {
     progress(time, reason: "hidden")
     hidden = time.at
     active = false
+    account?.pause()
+    scheduleRenewal(nil)
   }
 
   func progress(_ time: Instant, reason: String, terminal: Bool = false) {

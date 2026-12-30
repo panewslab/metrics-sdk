@@ -22,11 +22,13 @@ internal class Session(
     private val language: String,
     private val emit: (String, JSONObject) -> Unit,
     private val remember: (Snapshot) -> Unit,
-    private var test: Boolean = false
+    private var test: Boolean = false,
+    private val renewable: Boolean = false,
+    private val scheduleRenewal: (Renewal?) -> Unit = {}
 ) {
     private var session: String? = null
-    private var account: String? = null
-    private var proof: IdentityProof? = null
+    private var account: Account? = null
+    private var bound = false
     private var acquisition = "direct"
     private var paused: Long? = null
     private var active = false
@@ -47,7 +49,13 @@ internal class Session(
         put("language", language)
         put("source", acquisition)
         session?.let { put("session_id", it) }
-        proof?.let { put("proof", it.json()) } ?: account?.let { put("actor_id", it) }
+        account?.let {
+            when {
+                it.proof != null -> put("proof", it.proof?.json())
+                it.issue != null -> put("identity_status", it.issue)
+                else -> put("actor_id", it.id)
+            }
+        }
     }.toString()
 
     private fun snapshot() = Snapshot(headers, view, screen?.resource)
@@ -61,6 +69,7 @@ internal class Session(
         val fresh = session == null || paused?.let { time.elapsed - it >= 1_800_000 } == true
         active = true
         paused = null
+        if (account != null) renew(time, notify = false)
         if (fresh) begin(time, source)
         else if (view == null) open(time)
         else start = time.elapsed
@@ -87,20 +96,33 @@ internal class Session(
 
     fun identify(id: String?, assertion: IdentityProof?, time: Time) {
         val next = id?.takeIf { it.matches(idPattern) }
-        val signed = assertion?.takeIf { it.id == next && it.json() != null }
-        if (next == account && proof == signed) return
-        val switching = account != null && account != next
+        val changed = account?.id != next
+        if (!changed && assertion == null) return
+        val switching = changed && account != null
         if (switching) {
             progress(time, if (next == null) "logout" else "switch", true)
             session = null
             view = null
         }
-        account = next
-        proof = signed
+        if (changed) {
+            account = next?.let { Account(it, renewable) }
+            bound = false
+        }
+        if (assertion != null) account?.accept(assertion, time.at)
+        renew(time, notify = !switching)
         if (switching && active) begin(time, "resume", resume = true)
-        else {
-            refresh()
-            if (active && next != null) emit(headers, event("identity.bound", time.at, view, screen?.resource))
+    }
+
+    fun signed(request: String, value: IdentityProof?, time: Time) {
+        if (account?.accept(value, time.at, request) == true) renew(time)
+    }
+
+    fun renew(time: Time, notify: Boolean = true) {
+        scheduleRenewal(if (active) account?.advance(time.at) else null)
+        refresh()
+        if (!bound && account != null && account?.issue == null) {
+            bound = true
+            if (active && notify) emit(headers, event("identity.bound", time.at, view, screen?.resource))
         }
     }
 
@@ -131,6 +153,8 @@ internal class Session(
         progress(time, "hidden")
         paused = time.elapsed
         active = false
+        account?.pause()
+        scheduleRenewal(null)
     }
 
     fun progress(time: Time, reason: String, terminal: Boolean = false) {

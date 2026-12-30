@@ -6,6 +6,7 @@ struct Configuration: Sendable {
   let test: Bool
   let language: String
   let environment: [String: MetricValue]
+  let sign: IdentitySigner?
 }
 
 final class Runtime: @unchecked Sendable {
@@ -13,6 +14,9 @@ final class Runtime: @unchecked Sendable {
   let sender: Sender
   private var folder: URL?
   private var heartbeat: DispatchSourceTimer?
+  private var renewal: DispatchWorkItem?
+  private var signing: (id: UUID, task: Task<Void, Never>)?
+  private let sign: IdentitySigner?
   private var outbox: Outbox?
   private var install: UUID?
   private var session: Session?
@@ -22,6 +26,7 @@ final class Runtime: @unchecked Sendable {
 
   init(_ configuration: Configuration) {
     sender = Sender(endpoint: configuration.endpoint)
+    sign = configuration.sign
     Self.queue.async { [self] in
       do { try start(configuration) } catch { NSLog("Metrics could not open local storage") }
     }
@@ -72,7 +77,8 @@ final class Runtime: @unchecked Sendable {
       headers: headers,
       emit: { headers, event in
         do { try box.append(headers, event) } catch { NSLog("Metrics could not save a packet") }
-      }, remember: remember)
+      }, remember: remember, renewable: sign != nil,
+      scheduleRenewal: { [weak self] in self?.scheduleRenewal($0) })
     session?.snapshot(.now)
     box.flush()
   }
@@ -90,6 +96,29 @@ final class Runtime: @unchecked Sendable {
       guard let install else { return }
       DispatchQueue.main.async { callback(install.uuidString) }
     }
+  }
+
+  private func scheduleRenewal(_ next: Renewal?) {
+    renewal?.cancel()
+    if next?.request != signing?.id {
+      signing?.task.cancel()
+      signing = nil
+    }
+    guard let next else {
+      renewal = nil
+      return
+    }
+    let timer = DispatchWorkItem { [weak self] in self?.session?.renew(.now) }
+    renewal = timer
+    Self.queue.asyncAfter(deadline: .now() + .milliseconds(Int(next.delay)), execute: timer)
+    guard let request = next.request, signing == nil, let sign, let install else { return }
+    let task = Task { @MainActor [weak self] in
+      guard !Task.isCancelled else { return }
+      let proof = try? await sign(install.uuidString)
+      guard !Task.isCancelled else { return }
+      self?.submit { $0.signed(request, proof: proof, time: $1) }
+    }
+    signing = (request, task)
   }
 
   func schedule() {
@@ -116,6 +145,7 @@ final class Runtime: @unchecked Sendable {
     Self.queue.async { [self] in
       heartbeat?.cancel()
       heartbeat = nil
+      scheduleRenewal(nil)
       session = nil
       #if canImport(MetricsCrashes)
         crashes?.remember(nil)

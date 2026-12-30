@@ -16,7 +16,7 @@ public final class Metrics: NSObject {
 
   public static func start(
     endpoint: URL, diagnostics: Bool = false, test: Bool? = nil, source: String = "direct",
-    userID: (() -> String?)? = nil
+    sign: IdentitySigner? = nil, userID: (() -> String?)? = nil
   ) -> Metrics {
     precondition(
       endpoint.scheme == "https" && endpoint.host != nil && endpoint.user == nil
@@ -28,19 +28,20 @@ public final class Metrics: NSObject {
     }
     let client = Metrics(
       endpoint: endpoint, diagnostics: diagnostics, test: test ?? false, source: source,
-      userID: userID)
+      sign: sign, userID: userID)
     clients[endpoint] = client
     return client
   }
 
   private init(
-    endpoint: URL, diagnostics: Bool, test: Bool, source: String, userID: (() -> String?)?
+    endpoint: URL, diagnostics: Bool, test: Bool, source: String, sign: IdentitySigner?,
+    userID: (() -> String?)?
   ) {
     self.endpoint = endpoint
     self.userID = userID
     self.source = source
     let bundle = Bundle.main
-    var environment: [String: MetricValue] = ["sdk_version": "1.19.0", "os": "iOS"]
+    var environment: [String: MetricValue] = ["sdk_version": "1.20.0", "os": "iOS"]
     let keys = ["CFBundleShortVersionString": "app_version", "CFBundleVersion": "app_build"]
     for (name, key) in keys {
       if let v = bundle.object(forInfoDictionaryKey: name) as? String, v.validID {
@@ -61,7 +62,7 @@ public final class Metrics: NSObject {
     runtime = Runtime(
       Configuration(
         endpoint: endpoint, diagnostics: diagnostics, test: test, language: language,
-        environment: environment))
+        environment: environment, sign: sign))
     super.init()
     #if canImport(UIKit)
       let center = NotificationCenter.default

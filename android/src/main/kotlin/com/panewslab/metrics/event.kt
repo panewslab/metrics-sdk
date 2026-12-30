@@ -23,12 +23,12 @@ data class Resource(val type: String, val id: String, val label: String? = null)
     }
 }
 
+private val signaturePattern = Regex("[A-Za-z0-9_-]{86}")
+
 /** The signature is issued by your backend for this installation and source. */
 data class IdentityProof(val id: String, val expires: Long, val signature: String) {
-    internal fun json(): JSONObject? {
-        if (!id.matches(idPattern) || expires <= 0 || !signature.matches(Regex("[A-Za-z0-9_-]{86}"))) return null
-        return JSONObject().put("id", id).put("expires", expires).put("signature", signature)
-    }
+    internal val valid get() = id.matches(idPattern) && expires > 0 && signature.matches(signaturePattern)
+    internal fun json(): JSONObject = JSONObject().put("id", id).put("expires", expires).put("signature", signature)
 }
 
 internal fun dimensions(values: Map<String, Any>): JSONObject? {
