@@ -95,7 +95,34 @@ function keys(endpoint: string, test: boolean) {
     sessionKey: prefix + ":visit",
     deviceKey: "metrics:" + endpoint + ":device",
     pendingKey: prefix + ":handoff",
-    linksKey: prefix + ":handoffs",
+    linkPrefix: prefix + ":link:",
+    activityPrefix: prefix + ":activity:",
+  }
+}
+
+// Different tabs must never replace one another's links or deadlines.
+// Enumerate keys only on a new-tab handoff or explicit cleanup.
+function storageKeys() {
+  try {
+    return Object.keys(localStorage)
+  } catch {
+    return []
+  }
+}
+
+function prune(linkPrefix: string, activityPrefix: string) {
+  const now = Date.now()
+  const pending = []
+  for (const key of storageKeys()) {
+    if (key.startsWith(linkPrefix)) {
+      const link = read<Link>(key)
+      if (link && link.expires > now) pending.push({ key, expires: link.expires })
+      else write(key)
+    } else if (key.startsWith(activityPrefix) && (read<number>(key) ?? 0) <= now) write(key)
+  }
+  if (pending.length >= 16) {
+    pending.sort((a, b) => b.expires - a.expires)
+    for (const { key } of pending.slice(15)) write(key)
   }
 }
 
@@ -110,15 +137,10 @@ export function endTabVisit(endpoint: string, test: boolean) {
 export function clearVisit(endpoint: string, issuer?: string) {
   for (const test of [false, true]) {
     endTabVisit(endpoint, test)
-    const { linksKey } = keys(endpoint, test)
-    if (!issuer) {
-      write(linksKey)
-      continue
-    }
-    const links = read<Link[]>(linksKey)
-    if (links?.some((link) => link.issuer === issuer)) {
-      const keep = links.filter((link) => link.issuer !== issuer)
-      write(linksKey, keep.length ? keep : undefined)
+    const { linkPrefix, activityPrefix } = keys(endpoint, test)
+    for (const key of storageKeys()) {
+      if (key.startsWith(linkPrefix) && (!issuer || read<Link>(key)?.issuer === issuer)) write(key)
+      if (!issuer && key.startsWith(activityPrefix)) write(key)
     }
   }
   if (!issuer) write(keys(endpoint, false).deviceKey)
@@ -126,7 +148,7 @@ export function clearVisit(endpoint: string, issuer?: string) {
 
 export function browserSession(endpoint: string, issuer: string, test = false, fresh = false) {
   endTabVisit(endpoint, !test)
-  const { sessionKey, deviceKey, pendingKey, linksKey } = keys(endpoint, test)
+  const { sessionKey, deviceKey, pendingKey, linkPrefix, activityPrefix } = keys(endpoint, test)
   const device = read<string>(deviceKey)
   const deviceId = device && uuid.test(device) ? device : createDevice()
   function createDevice() {
@@ -137,15 +159,10 @@ export function browserSession(endpoint: string, issuer: string, test = false, f
   let lastCheck = 0
   let next: Landing | undefined
   const token = location.hash.match(marker)?.[1]
-  const links = () => (read<Link[]>(linksKey) ?? []).filter((v) => v.expires > Date.now())
   if (token && uuid.test(token)) {
-    const pending = links()
-    next = pending.find((v) => v.properties.click_id === token)
+    next = read<Link>(linkPrefix + token)
     if (next) {
-      write(
-        linksKey,
-        pending.filter((v) => v !== next),
-      )
+      write(linkPrefix + token)
       history.replaceState(history.state, "", location.pathname + location.search)
     }
   } else {
@@ -158,14 +175,22 @@ export function browserSession(endpoint: string, issuer: string, test = false, f
     write(sessionKey, undefined, true)
   }
 
+  // A click can link several tabs to the same session. Never discover a
+  // session here: a tab needs its own valid handoff or history first.
+  function active(session: Session, now: number) {
+    return session.until > now || (read<number>(activityPrefix + session.id) ?? 0) > now
+  }
   function store(session: Session, now: number) {
     session.until = now + ttl
     lastCheck = now
     write(sessionKey, session, true)
+    // A restored document may predate the first handoff in this session.
+    const key = activityPrefix + session.id
+    if (read<number>(key) !== undefined) write(key, session.until)
   }
   function touch() {
     const now = Date.now()
-    if (!current || now >= current.until) return false
+    if (!current || !active(current, now)) return false
     // Throttle storage writes without shortening the active tab's timeout.
     current.until = now + ttl
     if (now - lastCheck >= 15000) store(current, now)
@@ -174,6 +199,7 @@ export function browserSession(endpoint: string, issuer: string, test = false, f
 
   return {
     deviceId,
+    deviceState: !deviceId ? "unavailable" : deviceId === device ? "reused" : "created",
     touch,
     open(resource: Resource, resume = false) {
       const arrival: ReturnType<typeof acquisition> = resume
@@ -202,7 +228,7 @@ export function browserSession(endpoint: string, issuer: string, test = false, f
       const continuing = type === "reload" || type === "back_forward" || arrival.source === "internal"
       const previous = landing?.session ?? current ?? (continuing && read<Session>(sessionKey, true))
       current =
-        previous && previous.until > now
+        previous && active(previous, now)
           ? previous
           : {
               ...arrival,
@@ -212,7 +238,8 @@ export function browserSession(endpoint: string, issuer: string, test = false, f
       store(current, now)
       next = undefined
       write(pendingKey, undefined, true)
-      return { context: current, arrival, landing }
+      const continuity = current !== previous ? "new" : landing ? "linked" : "continued"
+      return { context: current, arrival, landing, continuity }
     },
     follow(url: URL, attribution: Attribution, newTab: boolean) {
       if (!current || !touch()) return
@@ -224,8 +251,12 @@ export function browserSession(endpoint: string, issuer: string, test = false, f
       const data = { refs: attribution.refs, properties, expires: Date.now() + 60_000, session: current }
       if (newTab) {
         // Only a single-use click token enters the link. Its context stays on this origin.
-        if (!url.hash && write(linksKey, [...links().slice(-15), { ...data, issuer }]))
-          url.hash = "mx=" + data.properties.click_id + (test ? ".test" : "")
+        if (url.hash) return
+        prune(linkPrefix, activityPrefix)
+        const token = properties.click_id
+        if (!write(linkPrefix + token, { ...data, issuer })) return
+        write(activityPrefix + current.id, current.until)
+        url.hash = "mx=" + token + (test ? ".test" : "")
       } else {
         next = data
         write(pendingKey, data, true)
