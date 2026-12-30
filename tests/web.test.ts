@@ -246,12 +246,16 @@ test("session activity, first touch and one-use links survive cross-tab and SPA 
       else Reflect.deleteProperty(globalThis, key)
     })
   }
-  const storage = new Map<string, string>()
-  const mock = {
-    getItem: (k: string) => storage.get(k),
-    setItem: (k: string, v: string) => storage.set(k, v),
-    removeItem: (k: string) => storage.delete(k),
-  }
+  const storage: Record<string, string> = {}
+  const mock = Object.setPrototypeOf(storage, {
+    getItem: (k: string) => storage[k],
+    setItem: (k: string, v: string) => {
+      storage[k] = v
+    },
+    removeItem: (k: string) => {
+      delete storage[k]
+    },
+  })
   const location = new URL("https://example.test/home")
   Object.assign(globalThis, {
     location,
@@ -271,6 +275,9 @@ test("session activity, first touch and one-use links survive cross-tab and SPA 
   const device = session.deviceId
   assert.ok(device)
   assert.equal(session.deviceState, "created")
+  documentRef("https://example.test/start")
+  const historyPage = browserSession(source, "history", true)
+  assert.equal(historyPage.open(target).context.id, first.id)
   documentRef("")
   function documentRef(referrer: string) {
     Object.assign(document, { referrer })
@@ -341,11 +348,20 @@ test("session activity, first touch and one-use links survive cross-tab and SPA 
     location.href = click.url.href
     assert.equal(browserSession(source, "seller", true).open(target).landing, undefined)
   }
+  const independent = browserSession(source, "reader", true)
+  const sibling = independent.open(target).context
+  assert.notEqual(sibling.id, first.id)
+  const unrelated = new URL("https://example.test/lesson/7")
+  independent.follow(unrelated, { refs: { target }, properties: { click_id: crypto.randomUUID() } }, true)
+  assert.ok(unrelated.hash)
   now += 25 * 60000
   assert.ok(children[0].touch())
   now += 6 * 60000
   assert.equal(direct.touch(), false)
   assert.equal(other.touch(), false)
+  assert.equal(independent.touch(), false)
+  assert.equal(independent.open(target).continuity, "new")
+  assert.equal(historyPage.open(target).context.id, first.id)
   assert.ok(session.touch())
   assert.equal(children[1].open(target).context.id, first.id)
   const sameTab = new URL("https://example.test/lesson/7")
@@ -369,7 +385,7 @@ test("session activity, first touch and one-use links survive cross-tab and SPA 
   assert.equal(resumed.context.source, "resume")
   assert.equal(resumed.context.dimensions.utm_source, undefined)
   clearVisit(source)
-  assert.equal(storage.size, 0)
+  assert.equal(Object.keys(storage).length, 0)
   Object.defineProperty(globalThis, "localStorage", {
     configurable: true,
     get() {

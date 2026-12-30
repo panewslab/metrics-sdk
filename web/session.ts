@@ -86,7 +86,7 @@ function write(key: string, value?: unknown, tab = false) {
 }
 
 const ttl = 30 * 60_000
-type Session = ReturnType<typeof acquisition> & { id: string; until: number; linked?: boolean }
+type Session = ReturnType<typeof acquisition> & { id: string; until: number }
 const marker = /^#mx=([a-f0-9-]+)(?:\.test)?$/
 
 function keys(endpoint: string, test: boolean) {
@@ -95,8 +95,34 @@ function keys(endpoint: string, test: boolean) {
     sessionKey: prefix + ":visit",
     deviceKey: "metrics:" + endpoint + ":device",
     pendingKey: prefix + ":handoff",
-    linksKey: prefix + ":handoffs",
-    activityKey: prefix + ":activity",
+    linkPrefix: prefix + ":link:",
+    activityPrefix: prefix + ":activity:",
+  }
+}
+
+// Different tabs must never replace one another's links or deadlines.
+// Enumerate keys only on a new-tab handoff or explicit cleanup.
+function storageKeys() {
+  try {
+    return Object.keys(localStorage)
+  } catch {
+    return []
+  }
+}
+
+function prune(linkPrefix: string, activityPrefix: string) {
+  const now = Date.now()
+  const pending = []
+  for (const key of storageKeys()) {
+    if (key.startsWith(linkPrefix)) {
+      const link = read<Link>(key)
+      if (link && link.expires > now) pending.push({ key, expires: link.expires })
+      else write(key)
+    } else if (key.startsWith(activityPrefix) && (read<number>(key) ?? 0) <= now) write(key)
+  }
+  if (pending.length >= 16) {
+    pending.sort((a, b) => b.expires - a.expires)
+    for (const { key } of pending.slice(15)) write(key)
   }
 }
 
@@ -111,16 +137,10 @@ export function endTabVisit(endpoint: string, test: boolean) {
 export function clearVisit(endpoint: string, issuer?: string) {
   for (const test of [false, true]) {
     endTabVisit(endpoint, test)
-    const { linksKey, activityKey } = keys(endpoint, test)
-    if (!issuer) {
-      write(linksKey)
-      write(activityKey)
-      continue
-    }
-    const links = read<Link[]>(linksKey)
-    if (links?.some((link) => link.issuer === issuer)) {
-      const keep = links.filter((link) => link.issuer !== issuer)
-      write(linksKey, keep.length ? keep : undefined)
+    const { linkPrefix, activityPrefix } = keys(endpoint, test)
+    for (const key of storageKeys()) {
+      if (key.startsWith(linkPrefix) && (!issuer || read<Link>(key)?.issuer === issuer)) write(key)
+      if (!issuer && key.startsWith(activityPrefix)) write(key)
     }
   }
   if (!issuer) write(keys(endpoint, false).deviceKey)
@@ -128,7 +148,7 @@ export function clearVisit(endpoint: string, issuer?: string) {
 
 export function browserSession(endpoint: string, issuer: string, test = false, fresh = false) {
   endTabVisit(endpoint, !test)
-  const { sessionKey, deviceKey, pendingKey, linksKey, activityKey } = keys(endpoint, test)
+  const { sessionKey, deviceKey, pendingKey, linkPrefix, activityPrefix } = keys(endpoint, test)
   const device = read<string>(deviceKey)
   const deviceId = device && uuid.test(device) ? device : createDevice()
   function createDevice() {
@@ -139,15 +159,10 @@ export function browserSession(endpoint: string, issuer: string, test = false, f
   let lastCheck = 0
   let next: Landing | undefined
   const token = location.hash.match(marker)?.[1]
-  const links = () => (read<Link[]>(linksKey) ?? []).filter((v) => v.expires > Date.now())
   if (token && uuid.test(token)) {
-    const pending = links()
-    next = pending.find((v) => v.properties.click_id === token)
+    next = read<Link>(linkPrefix + token)
     if (next) {
-      write(
-        linksKey,
-        pending.filter((v) => v !== next),
-      )
+      write(linkPrefix + token)
       history.replaceState(history.state, "", location.pathname + location.search)
     }
   } else {
@@ -162,20 +177,16 @@ export function browserSession(endpoint: string, issuer: string, test = false, f
 
   // A click can link several tabs to the same session. Never discover a
   // session here: a tab needs its own valid handoff or history first.
-  const activity = () => read<Record<string, number>>(activityKey) ?? {}
   function active(session: Session, now: number) {
-    return session.until > now || (session.linked && activity()[session.id] > now)
+    return session.until > now || (read<number>(activityPrefix + session.id) ?? 0) > now
   }
   function store(session: Session, now: number) {
     session.until = now + ttl
     lastCheck = now
     write(sessionKey, session, true)
-    if (session.linked) {
-      const deadlines = activity()
-      for (const key in deadlines) if (deadlines[key] <= now) delete deadlines[key]
-      deadlines[session.id] = session.until
-      write(activityKey, deadlines)
-    }
+    // A restored document may predate the first handoff in this session.
+    const key = activityPrefix + session.id
+    if (read<number>(key) !== undefined) write(key, session.until)
   }
   function touch() {
     const now = Date.now()
@@ -241,11 +252,11 @@ export function browserSession(endpoint: string, issuer: string, test = false, f
       if (newTab) {
         // Only a single-use click token enters the link. Its context stays on this origin.
         if (url.hash) return
-        const link = { ...data, issuer, session: { ...current, linked: true } }
-        if (!write(linksKey, [...links().slice(-15), link])) return
-        url.hash = "mx=" + data.properties.click_id + (test ? ".test" : "")
-        current.linked = true
-        store(current, Date.now())
+        prune(linkPrefix, activityPrefix)
+        const token = properties.click_id
+        if (!write(linkPrefix + token, { ...data, issuer })) return
+        write(activityPrefix + current.id, current.until)
+        url.hash = "mx=" + token + (test ? ".test" : "")
       } else {
         next = data
         write(pendingKey, data, true)
