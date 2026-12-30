@@ -85,7 +85,7 @@ function defaultItem(el: HTMLElement): Item | undefined {
 
 let claimVitals: ReturnType<typeof observeVitals> | undefined
 const clients = new Map<string, Client>()
-const sdk = { sdk_version: "1.19.0" }
+const sdk = { sdk_version: "1.20.0" }
 
 function optedOut(options: EventOptions) {
   return (

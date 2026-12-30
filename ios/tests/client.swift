@@ -5,6 +5,58 @@ import XCTest
 final class ClientTests: XCTestCase {
   private func time(_ value: Int64) -> Instant { Instant(at: value, elapsed: value) }
 
+  func testSignedAccountRenewalAndLogout() {
+    var rows: [(Headers, Event)] = []
+    var renewal: Renewal?
+    let session = Session(
+      headers: Headers(device_id: UUID(), language: "en", dimensions: [:]),
+      emit: { rows.append(($0, $1)) }, remember: { _ in }, renewable: true,
+      scheduleRenewal: { renewal = $0 })
+    func proof(_ expires: Int64, id: String = "alice") -> IdentityProof {
+      IdentityProof(id: id, expires: expires, signature: String(repeating: "a", count: 86))
+    }
+    func purchase(_ at: Int64) -> Headers {
+      session.track("purchase", properties: [:], resource: nil, refs: [:], time: time(at))
+      return rows.last!.0
+    }
+
+    session.identify("alice", proof: nil, time: time(0))
+    session.foreground(time(0))
+    XCTAssertEqual(rows[0].0.identity_status, "sign_pending")
+    session.signed(renewal!.request!, proof: proof(900_000), time: time(500))
+    XCTAssertEqual(renewal?.delay, 839_500)
+    session.background(time(2_000))
+    XCTAssertNil(renewal)
+    session.identify("alice", proof: nil, time: time(3_000))
+    session.foreground(time(3_000))
+    let before = purchase(3_100)
+    XCTAssertEqual(before.proof?.expires, 900_000)
+    session.renew(time(840_000))
+    session.signed(renewal!.request!, proof: proof(1_740_000), time: time(840_500))
+    let order = purchase(960_000)
+    XCTAssertEqual(order.proof?.expires, 1_740_000)
+    XCTAssertEqual(before.session_id, order.session_id)
+    XCTAssertEqual(rows.filter { $0.1.event == "identity.bound" }.count, 1)
+
+    session.renew(time(1_680_000))
+    let late = renewal!.request!
+    session.identify(nil, proof: nil, time: time(1_681_000))
+    session.identify("alice", proof: nil, time: time(1_682_000))
+    session.signed(late, proof: proof(2_400_000), time: time(1_683_000))
+    let pending = purchase(1_683_500)
+    XCTAssertNil(pending.proof)
+    XCTAssertNil(pending.actor_id)
+    session.renew(time(1_692_000))
+    XCTAssertEqual(purchase(1_693_000).identity_status, "sign_timeout")
+    session.renew(time(1_722_000))
+    session.signed(renewal!.request!, proof: proof(2_400_000, id: "other"), time: time(1_722_500))
+    XCTAssertEqual(purchase(1_723_000).identity_status, "sign_mismatch")
+    XCTAssertEqual(renewal?.delay, 30_000)
+    session.renew(time(1_752_500))
+    session.signed(renewal!.request!, proof: proof(1_773_000), time: time(1_753_000))
+    XCTAssertEqual(renewal?.delay, 10_000)
+  }
+
   func testVisibilityAndIdentityBoundaries() {
     var events: [(Headers, Event)] = []
     let session = Session(
