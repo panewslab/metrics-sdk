@@ -51,6 +51,10 @@ final class ClientTests: XCTestCase {
     session.renew(time(1_722_000))
     session.signed(renewal!.request!, proof: proof(2_400_000, id: "other"), time: time(1_722_500))
     XCTAssertEqual(purchase(1_723_000).identity_status, "sign_mismatch")
+    XCTAssertEqual(renewal?.delay, 30_000)
+    session.renew(time(1_752_500))
+    session.signed(renewal!.request!, proof: proof(1_773_000), time: time(1_753_000))
+    XCTAssertEqual(renewal?.delay, 10_000)
   }
 
   func testVisibilityAndIdentityBoundaries() {

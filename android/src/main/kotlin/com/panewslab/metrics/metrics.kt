@@ -59,7 +59,6 @@ class Metrics private constructor(
         ): Metrics = start(application, endpoint, diagnostics, test, source, null, userId)
 
         @JvmStatic
-        @JvmOverloads
         fun start(
             application: Application,
             endpoint: String,

@@ -54,6 +54,10 @@ class ClientTest {
         session.renew(at(1_722_000))
         session.signed(renewal!!.request!!, proof(2_400_000, "other"), at(1_722_500))
         assertEquals("sign_mismatch", purchase(1_723_000).getString("identity_status"))
+        assertEquals(30_000L, renewal!!.delay)
+        session.renew(at(1_752_500))
+        session.signed(renewal!!.request!!, proof(1_773_000), at(1_753_000))
+        assertEquals(10_000L, renewal!!.delay)
     }
 
     @Test fun foregroundTimeAndAccountChanges() {

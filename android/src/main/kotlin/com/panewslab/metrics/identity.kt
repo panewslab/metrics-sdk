@@ -28,7 +28,9 @@ internal class Account(val id: String, private val renewable: Boolean) {
                 null
             }
         }
-        due = maxOf(now + 30_000, (proof?.expires ?: 0) - 60_000)
+        due = if (failure == null && value != null) {
+            maxOf(now + 1_000, value.expires - minOf(60_000, (value.expires - now) / 2))
+        } else now + 30_000
         return true
     }
 

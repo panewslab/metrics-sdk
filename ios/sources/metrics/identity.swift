@@ -40,7 +40,11 @@ final class Account {
     } else {
       failure = "sign_failed"
     }
-    due = max(now + 30_000, (proof?.expires ?? 0) - 60_000)
+    if failure == nil, let value {
+      due = max(now + 1_000, value.expires - min(60_000, (value.expires - now) / 2))
+    } else {
+      due = now + 30_000
+    }
     return true
   }
 

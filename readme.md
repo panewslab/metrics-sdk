@@ -228,7 +228,7 @@ val metrics = Metrics.start(
 )
 ```
 
-Start the request without blocking the main thread. Android calls `complete(proof)` on success or `complete(null)` on failure. The SDK refreshes in the foreground one minute before expiry, times out after 10 seconds and waits 30 seconds before retrying a failed request. A valid proof remains in use during renewal. Events without a valid proof stay anonymous and carry a status for diagnosis. Switching accounts invalidates pending requests. Offline packets keep their original identity, so a proof that has expired by delivery cannot credit a logged-in user.
+Start the request without blocking the main thread. On Android, your signer must call `complete(proof)` on success or `complete(null)` on failure. In the foreground, the SDK refreshes one minute before expiry or halfway through the remaining lifetime for proofs with less than two minutes left. Refresh requests are at least one second apart. A request times out after 10 seconds. The SDK retries failures after 30 seconds. A valid proof remains in use during renewal. Events without a valid proof stay anonymous and carry a status for diagnosis. Switching accounts invalidates pending requests. Offline packets keep their original identity, so a proof that has expired by delivery cannot credit a logged-in user.
 
 ## Sessions and failures
 
