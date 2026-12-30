@@ -22,6 +22,45 @@ export type ResourceDisplay = {
   /** Include the viewer's Metrics session for a members-only display on the same site. */
   members?: boolean
 }
+/** Same-site, members-only display with list access enabled by the project administrator. */
+export type MemberDisplay = Pick<ResourceDisplay, "display" | "test">
+
+export type ResourceSelection = {
+  /** Published field alias for a lifetime counter. */
+  metric: string
+  /** List timestamps in milliseconds since epoch. Start inclusive, end exclusive. */
+  from: number
+  to: number
+  /** Fields intersect. Any selected value within a field matches. */
+  filters?: Readonly<Record<string, readonly string[]>>
+  /** Between 1 and 100 rows, default 20. */
+  limit?: number
+}
+
+export type GroupSelection = ResourceSelection & {
+  group: string
+  orderBy?: "count" | "value"
+  direction?: "asc" | "desc"
+} & ({ offset?: 0; revision?: number } | { offset: number; revision: number })
+
+type ListResult<Row> = {
+  /** Number of resources represented, including those without a counter. */
+  total: number
+  missing: number
+  /** List data is complete through this timestamp in milliseconds. */
+  through: number
+  revision: number
+  rows: Row[]
+}
+export type RankedResources = ListResult<{ id: string; href: string; value: number }>
+export type ResourceGroups = ListResult<{
+  key: string
+  total: number
+  missing: number
+  /** Null if any counter in this group is missing. */
+  value: number | null
+}> & { groups: number }
+
 export type ResourceBinding = (ResourceDisplay | { load: Loader }) & {
   format?: (value: number, metric: string, row: ResourceRow) => string
   onError?: (error: unknown) => void
@@ -65,19 +104,45 @@ export async function readRanking(url: string, signal?: AbortSignal): Promise<Re
   return read<ResourceRanking>(endpoint, { credentials: "omit", signal })
 }
 
-/** Read one page in applications that render their own cells. */
-export function createResourceReader({ display, test = false, members = false }: ResourceDisplay) {
+function displayURL(display: string) {
   const endpoint = destination(display)
   if (!endpoint) throw new TypeError("A display requires an HTTPS URL without credentials")
-  return async (ids: readonly string[], signal?: AbortSignal): Promise<ResourceValues> => {
-    // A plain JSON string is a CORS simple request. The display checks the exact Origin.
-    return read<ResourceValues>(endpoint, {
-      method: "POST",
-      body: JSON.stringify({ ids, test }),
-      credentials: members || test ? "include" : "omit",
-      signal,
-    })
-  }
+  return endpoint
+}
+
+function post<T>(endpoint: string, payload: object, members: boolean, signal?: AbortSignal) {
+  // A plain JSON string is a CORS simple request. The display checks the exact Origin.
+  return read<T>(endpoint, {
+    method: "POST",
+    body: JSON.stringify(payload),
+    credentials: members ? "include" : "omit",
+    signal,
+  })
+}
+
+/** Read one page in applications that render their own cells. */
+export function createResourceReader({ display, test = false, members = false }: ResourceDisplay) {
+  const endpoint = displayURL(display)
+  return (ids: readonly string[], signal?: AbortSignal) =>
+    post<ResourceValues>(endpoint, { ids, test }, members || test, signal)
+}
+
+/** Return the highest lifetime values for resources in the selected list interval. */
+export async function readResourceRanking(
+  { display, test = false }: MemberDisplay,
+  query: ResourceSelection & { group?: never },
+  signal?: AbortSignal,
+) {
+  return post<RankedResources>(displayURL(display), { query, test }, true, signal)
+}
+
+/** Request one group page. Send its revision on subsequent pages. Restart on HTTP 409. */
+export async function readResourceGroups(
+  { display, test = false }: MemberDisplay,
+  query: GroupSelection,
+  signal?: AbortSignal,
+) {
+  return post<ResourceGroups>(displayURL(display), { query, test }, true, signal)
 }
 
 /** Bind a list without starting analytics, reading storage or sending visit events. */
