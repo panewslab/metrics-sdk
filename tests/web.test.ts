@@ -270,12 +270,14 @@ test("session activity, first touch and one-use links survive cross-tab and SPA 
   const { context: first } = session.open({ type: "page", id: "home" })
   const device = session.deviceId
   assert.ok(device)
+  assert.equal(session.deviceState, "created")
   documentRef("")
   function documentRef(referrer: string) {
     Object.assign(document, { referrer })
   }
   const direct = browserSession(source, "buyer")
   assert.equal(direct.deviceId, device)
+  assert.equal(direct.deviceState, "reused")
   const b = direct.open(target).context
   assert.notEqual(b.id, first.id)
   assert.equal(b.source, "direct")
@@ -322,11 +324,15 @@ test("session activity, first touch and one-use links survive cross-tab and SPA 
   const switched = browserSession(source, "other", true, true).open(target)
   assert.notEqual(switched.context.id, first.id)
   assert.equal(switched.landing, undefined)
+  const children = []
   for (const click of clicks.reverse()) {
     location.href = click.url.href
     assert.match(location.hash, /^#mx=.*\.test$/)
     assert.equal(browserSession(source, "buyer").open(target).landing, undefined)
-    const result = browserSession(source, "other", true).open(target)
+    const child = browserSession(source, "other", true)
+    children.push(child)
+    const result = child.open(target)
+    assert.equal(result.continuity, "linked")
     assert.equal(result.context.source, "google")
     assert.equal(result.context.id, first.id)
     assert.equal(result.arrival.source, "internal")
@@ -335,17 +341,26 @@ test("session activity, first touch and one-use links survive cross-tab and SPA 
     location.href = click.url.href
     assert.equal(browserSession(source, "seller", true).open(target).landing, undefined)
   }
+  now += 25 * 60000
+  assert.ok(children[0].touch())
+  now += 6 * 60000
+  assert.equal(direct.touch(), false)
+  assert.equal(other.touch(), false)
+  assert.ok(session.touch())
+  assert.equal(children[1].open(target).context.id, first.id)
   const sameTab = new URL("https://example.test/lesson/7")
   session.follow(sameTab, { properties: clicks[0].properties, refs: { target } }, false)
   location.search = "?utm_source=mail"
   const redirected = session.open({ ...target, id: "8" })
   assert.equal(redirected.landing, undefined)
+  assert.equal(redirected.continuity, "continued")
   assert.equal(redirected.context.id, first.id)
   assert.equal(redirected.arrival.dimensions.utm_source, "mail")
   assert.equal(redirected.context.dimensions.utm_source, undefined)
   now += 30 * 60000
   const later = session.open(target)
   assert.notEqual(later.context.id, first.id)
+  assert.equal(later.continuity, "new")
   assert.equal(later.context.dimensions.utm_source, "mail")
   assert.equal(later.context.source, "internal")
   now += 30 * 60000
@@ -355,6 +370,15 @@ test("session activity, first touch and one-use links survive cross-tab and SPA 
   assert.equal(resumed.context.dimensions.utm_source, undefined)
   clearVisit(source)
   assert.equal(storage.size, 0)
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    get() {
+      throw new DOMException("blocked", "SecurityError")
+    },
+  })
+  const blocked = browserSession(source, "buyer")
+  assert.equal(blocked.deviceState, "unavailable")
+  assert.equal(blocked.deviceId, undefined)
 })
 
 test("a slow account can bind the first unsent events without blocking exits or claiming anonymous visits", (t) => {

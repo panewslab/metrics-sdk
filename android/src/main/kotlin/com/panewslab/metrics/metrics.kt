@@ -113,7 +113,7 @@ class Metrics private constructor(
         val build = if (Build.VERSION.SDK_INT >= 28) pkg.longVersionCode else pkg.versionCode.toLong()
         val tablet = application.resources.configuration.smallestScreenWidthDp >= 600
         val environment = JSONObject()
-            .put("sdk_version", "1.20.0")
+            .put("sdk_version", "1.21.0")
             .put("app_version", pkg.versionName?.takeIf(scalar::matches))
             .put("app_build", build.toString())
             .put("os", "Android")

@@ -85,7 +85,7 @@ function defaultItem(el: HTMLElement): Item | undefined {
 
 let claimVitals: ReturnType<typeof observeVitals> | undefined
 const clients = new Map<string, Client>()
-const sdk = { sdk_version: "1.20.0" }
+const sdk = { sdk_version: "1.21.0" }
 
 function optedOut(options: EventOptions) {
   return (
@@ -191,7 +191,7 @@ function create(options: Options) {
       bindAccount(session.deviceId)
     }
     const visit = session
-    const { context, arrival, landing } = visit.open(resource, !!reason)
+    const { context, arrival, landing, continuity } = visit.open(resource, !!reason)
     const language = options.language?.() || document.documentElement.lang || navigator.language
     const channel = transport(
       options.endpoint,
@@ -285,7 +285,7 @@ function create(options: Options) {
       })
     }
     clock.update(origin, activeUntil, showing)
-    const { utm_source, utm_campaign, utm_medium } = arrival.dimensions
+    const { utm_source, utm_campaign, utm_medium, utm_content } = arrival.dimensions
     const documentLoad = !reason && navigation !== "spa"
     // Measurements belong to this document, including later SPA routes.
     if (documentLoad && claim) {
@@ -305,10 +305,13 @@ function create(options: Options) {
         initial_visibility: showing ? "visible" : "hidden",
         ...(documentLoad &&
           sendVitals && { vitals_enabled: true, ...(options.webVitals?.onFCP && { fcp_enabled: true }) }),
+        ...(navigation === "document" && { device_state: visit.deviceState }),
+        session_entry: continuity,
         open_source: utm_source || arrival.source,
         ...(host && { referrer_host: host }),
         ...(utm_campaign && { open_campaign: utm_campaign }),
         ...(utm_medium && { open_medium: utm_medium }),
+        ...(utm_content && { open_content: utm_content }),
       })
     if (landing) emit("landing.opened")
     const watch = watchTargets(describe, emit, () => activeUntil)
