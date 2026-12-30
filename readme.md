@@ -35,7 +35,22 @@ For lists with custom rendering, call `const read = createResourceReader({ displ
 
 You may supply `load(ids, signal)` instead of `display` to use an existing data source. Return a promise for `{ rows: [{ id, href, values }] }`. Keep private reader tokens out of browser code.
 
-A value of zero is displayed. Missing results show a dash. Valid HTTPS links open the resource overview. Use `data-metrics-link` on a separate anchor to keep its own text. The SDK watches added and recycled rows, batches up to 100 unique IDs per request and caches only the rendered page. The SDK cancels stale batches when rows leave the page. A batch times out after 10 seconds by default. Set `timeoutMs` to a whole number of milliseconds from 1 through 2,147,483,647. Other values, including Infinity, throw a RangeError. Use `format` to customize values and `onError` to report failures. Read `data-metrics-state` to distinguish `loading`, `ready`, `empty` and `error`. Call `list.refresh()` after a scope change and `list.disconnect()` when unmounting. This module does not collect analytics or use browser storage. A standalone [v1.18.0.resources.js](https://metrics.panewslab.com/sdk/v1.18.0.resources.js) exposes `MetricsResources.bindResourceValues`.
+A value of zero is displayed. Missing results show a dash. Valid HTTPS links open the resource overview. Use `data-metrics-link` on a separate anchor to keep its own text. The SDK watches added and recycled rows, batches up to 100 unique IDs per request and caches only the rendered page. The SDK cancels stale batches when rows leave the page. A batch times out after 10 seconds by default. Set `timeoutMs` to a whole number of milliseconds from 1 through 2,147,483,647. Other values, including Infinity, throw a RangeError. Use `format` to customize values and `onError` to report failures. Read `data-metrics-state` to distinguish `loading`, `ready`, `empty` and `error`. Call `list.refresh()` after a scope change and `list.disconnect()` when unmounting. This module does not collect analytics or use browser storage. A standalone [v1.19.0.resources.js](https://metrics.panewslab.com/sdk/v1.19.0.resources.js) exposes `MetricsResources.bindResourceValues`.
+
+### Members-only resource lists
+
+Requires a Metrics deployment with list queries (0.120.1+) and an administrator-authorized display on the same site. The browser sends the viewer's Metrics session. The list interval selects resources by their business timestamp, such as release date. Values cover each selected resource's lifetime.
+
+```ts
+import { readResourceRanking, readResourceGroups } from "@panewslab/metrics-browser/resources"
+
+const member = { display }
+const selection = { metric: "sales", from, to, filters: { category: ["books"] }, limit: 20 }
+const top = await readResourceRanking(member, selection, signal)
+const groups = await readResourceGroups(member, { ...selection, group: "brand" }, signal)
+```
+
+Use epoch milliseconds for `from` (inclusive) and `to` (exclusive). A ranking omits missing values and includes recorded zeros. Groups exclude resources without the selected field and return `null` for incomplete totals. `through` indicates list freshness. To page groups, pass `offset` and the first page's `revision`. HTTP 409 means the list is still syncing or has changed. Load the first page again after sync.
 
 ### Public rankings
 
@@ -65,7 +80,7 @@ recordEvent({ endpoint, test: true, consent }, "lesson.approved", {
 ### Collect events
 
 ```sh
-npm install https://metrics.panewslab.com/sdk/v1.18.0.tgz
+npm install https://metrics.panewslab.com/sdk/v1.19.0.tgz
 ```
 
 ```js
@@ -80,7 +95,7 @@ const metrics = start({
 })
 ```
 
-For a plain script, load [v1.18.0.js](https://metrics.panewslab.com/sdk/v1.18.0.js) with `defer` and call `window.MetricsV1.start`. The SDK starts the initial page automatically. Call `metrics?.navigate()` once after each client-side navigation has rendered.
+For a plain script, load [v1.19.0.js](https://metrics.panewslab.com/sdk/v1.19.0.js) with `defer` and call `window.MetricsV1.start`. The SDK starts the initial page automatically. Call `metrics?.navigate()` once after each client-side navigation has rendered.
 
 ```html
 <main data-metrics-page="42" data-metrics-type="product" data-metrics-title="Daypack">
@@ -119,7 +134,7 @@ Client-side route changes keep the original document as the measurement owner. E
 
 ## iOS
 
-Download the [Swift package](https://metrics.panewslab.com/sdk/swift/panewslab/metrics/1.18.0.zip), extract it and use **Add Local** in Xcode to link `Metrics`. The package requires iOS 13+ and Swift 5.9+. Some SwiftPM versions cannot resolve Git URLs with 64-character commit IDs.
+Download the [Swift package](https://metrics.panewslab.com/sdk/swift/panewslab/metrics/1.19.0.zip), extract it and use **Add Local** in Xcode to link `Metrics`. The package requires iOS 13+ and Swift 5.9+. Some SwiftPM versions cannot resolve Git URLs with 64-character commit IDs.
 
 For a versioned dependency in another Swift package, configure the registry in your package directory.
 
@@ -129,7 +144,7 @@ swift package-registry set --scope panewslab https://metrics.panewslab.com/sdk/s
 
 ```swift
 // In Package.swift, add to dependencies
-.package(id: "panewslab.metrics", exact: "1.18.0")
+.package(id: "panewslab.metrics", exact: "1.19.0")
 // In your target's dependencies
 .product(name: "Metrics", package: "panewslab.metrics")
 ```
@@ -167,7 +182,7 @@ maven {
 }
 ```
 
-Add `implementation("com.panewslab:metrics-android:1.18.0")` to the app's dependencies. Requires Android API 23+.
+Add `implementation("com.panewslab:metrics-android:1.19.0")` to the app's dependencies. Requires Android API 23+.
 
 ```kotlin
 import com.panewslab.metrics.Metrics

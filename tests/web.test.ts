@@ -2,7 +2,13 @@ import assert from "node:assert/strict"
 import test from "node:test"
 import { elapsed } from "../web/observe.ts"
 import { observeVitals } from "../web/vitals.ts"
-import { createResourceReader, readRanking, ResourceDisplayError } from "../web/resources.ts"
+import {
+  createResourceReader,
+  readRanking,
+  ResourceDisplayError,
+  readResourceRanking,
+  readResourceGroups,
+} from "../web/resources.ts"
 import { recordEvent } from "../web/browser.ts"
 import { acquisition, browserSession, clearVisit } from "../web/session.ts"
 import { credentials, transport } from "../web/transport.ts"
@@ -33,6 +39,40 @@ test("a display sends only resource IDs and environment, with credentials reserv
     await Promise.all(requests.map((r) => r.json())),
     [false, false, true].map((test) => ({ ids: ["42"], test })),
   )
+})
+
+test("member lists send the cohort and revision in one authenticated request per page", async (t) => {
+  const display = "https://metrics.example.org/api/display/shop/sales"
+  const query = { metric: "sales", from: 1, to: 10, filters: { category: ["books"] } }
+  const requests: Request[] = []
+  const group = { ...query, group: "brand", limit: 5, offset: 5, revision: 7 } as const
+  const result = {
+    total: 2,
+    missing: 1,
+    revision: 7,
+    through: 9,
+    rows: [{ id: "a", value: 0, href: "https://metrics.example.org/app/" }],
+  }
+  const controller = new AbortController()
+  t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+    assert.equal(init?.signal, controller.signal)
+    requests.push(new Request(input, init))
+    return requests.length === 1 ? Response.json(result) : new Response(null, { status: 409 })
+  })
+  assert.deepEqual(await readResourceRanking({ display }, query, controller.signal), result)
+  await assert.rejects(
+    readResourceGroups({ display, test: true }, group, controller.signal),
+    (e) => e instanceof ResourceDisplayError && e.status === 409,
+  )
+  for (const r of requests) {
+    assert.equal(r.url, display)
+    assert.equal(r.credentials, "include")
+    assert.equal(r.redirect, "error")
+  }
+  assert.deepEqual(await Promise.all(requests.map((r) => r.json())), [
+    { test: false, query },
+    { test: true, query: group },
+  ])
 })
 
 test("a ranking preserves server order and distinguishes unavailable from empty", async (t) => {

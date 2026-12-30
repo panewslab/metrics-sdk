@@ -40,7 +40,7 @@ public final class Metrics: NSObject {
     self.userID = userID
     self.source = source
     let bundle = Bundle.main
-    var environment: [String: MetricValue] = ["sdk_version": "1.18.0", "os": "iOS"]
+    var environment: [String: MetricValue] = ["sdk_version": "1.19.0", "os": "iOS"]
     let keys = ["CFBundleShortVersionString": "app_version", "CFBundleVersion": "app_build"]
     for (name, key) in keys {
       if let v = bundle.object(forInfoDictionaryKey: name) as? String, v.validID {
