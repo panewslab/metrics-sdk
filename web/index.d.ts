@@ -16,7 +16,12 @@ type ObserveVital = (
   options?: { reportAllChanges: boolean },
 ) => void
 /** Pass the corresponding observer functions from the web-vitals package. */
-export type WebVitals = { onLCP: ObserveVital; onINP: ObserveVital; onCLS: ObserveVital }
+export type WebVitals = {
+  onFCP?: ObserveVital
+  onLCP: ObserveVital
+  onINP: ObserveVital
+  onCLS: ObserveVital
+}
 export type Options = {
   endpoint: string
   /** Return undefined to skip a private route. */

@@ -85,7 +85,7 @@ function defaultItem(el: HTMLElement): Item | undefined {
 
 let claimVitals: ReturnType<typeof observeVitals> | undefined
 const clients = new Map<string, Client>()
-const sdk = { sdk_version: "1.17.0" }
+const sdk = { sdk_version: "1.18.0" }
 
 function optedOut(options: EventOptions) {
   return (
@@ -160,7 +160,7 @@ function create(options: Options) {
   const { signal } = controller
   let page: ReturnType<typeof openPage> | undefined
   let navigation: "document" | "restore" | "spa" = "document"
-  let sendVitals: (() => void) | undefined
+  let sendVitals: ((phase: "progress" | "hidden") => void) | undefined
   let leaving = false
   // Register the shared bfcache reset before any client reopens its view.
   const claim = options.webVitals && (claimVitals ??= observeVitals(options.webVitals, window))
@@ -171,7 +171,7 @@ function create(options: Options) {
         if (document.hidden) {
           identify()
           if (leaving) endDocument()
-          else sendVitals?.()
+          else sendVitals?.("hidden")
         }
       },
       { signal },
@@ -289,17 +289,22 @@ function create(options: Options) {
     const documentLoad = !reason && navigation !== "spa"
     // Measurements belong to this document, including later SPA routes.
     if (documentLoad && claim) {
-      sendVitals = claim(options.endpoint, (values) => {
-        emit("web.vitals", values)
-        if (pageController.signal.aborted) channel.flush()
-      })
+      sendVitals = claim(
+        options.endpoint,
+        (values) => {
+          emit("web.vitals", values)
+          if (pageController.signal.aborted) channel.flush()
+        },
+        options.webVitals?.onFCP,
+      )
     }
     if (reason) emit("view.resumed", { reason, initial_visibility: showing ? "visible" : "hidden" })
     else
       emit(opening, {
         ...(navigation === "document" ? documentTiming(origin) : { navigation }),
         initial_visibility: showing ? "visible" : "hidden",
-        ...(documentLoad && sendVitals && { vitals_enabled: true }),
+        ...(documentLoad &&
+          sendVitals && { vitals_enabled: true, ...(options.webVitals?.onFCP && { fcp_enabled: true }) }),
         open_source: utm_source || arrival.source,
         ...(host && { referrer_host: host }),
         ...(utm_campaign && { open_campaign: utm_campaign }),
@@ -347,6 +352,7 @@ function create(options: Options) {
       if (reportRegions) nextRegionReport = now + 60_000
       sample(now, reportRegions)
       if (showing && reason !== "navigate") measure()
+      if (documentLoad) sendVitals?.("progress")
       emit("view.progress", {
         ...clock.values(),
         elapsed_ms: Math.round(now - origin),
@@ -558,7 +564,7 @@ function create(options: Options) {
   }
   function endDocument() {
     // A client started while hidden can own an unsent document snapshot.
-    sendVitals?.()
+    sendVitals?.("hidden")
     page?.close("pagehide")
     page = undefined
     sendVitals = undefined

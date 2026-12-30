@@ -115,7 +115,7 @@ test("a delayed diagnostic keeps only public stack locations and cannot invalida
 
 test("document metrics coalesce latest values, omit missing observations and detach across visits", () => {
   type Callback = (sample: { value: number; entries?: unknown[] }) => void
-  let cls!: Callback, inp!: Callback, lcp!: Callback
+  let cls!: Callback, inp!: Callback, lcp!: Callback, paint!: Callback
   let registrations = 0
   const observers = {
     onCLS(callback: Callback) {
@@ -134,28 +134,34 @@ test("document metrics coalesce latest values, omit missing observations and det
   const claim = observeVitals(observers, page)
   const snapshots: Record<string, number>[] = []
   const save = (values: Record<string, number>) => snapshots.push(values)
-  const first = claim("shop", save)!
-  cls({ value: 0 })
-  lcp({ value: 2364, entries: [{ name: "private" }] })
-  first()
-  const late = claim("team", save)!
-  late()
+  const first = claim("shop", save, (callback) => {
+    paint = callback
+  })!
+  first("progress")
+  paint({ value: 1040, entries: [{ name: "private" }] })
   inp({ value: 600 })
+  first("progress")
+  first("progress")
+  lcp({ value: 2364, entries: [{ name: "private" }] })
+  first("progress")
+  const late = claim("team", save)!
+  late("progress")
+  cls({ value: 0 })
   inp({ value: 384 })
-  first()
-  inp({ value: 384 })
-  first()
+  first("hidden")
+  first("hidden")
   assert.equal(claim("shop", save), undefined)
   page.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true }))
   const restore = claim("shop", save)!
   cls({ value: 0 })
-  late()
-  restore()
+  late("hidden")
+  restore("hidden")
   assert.equal(registrations, 1)
   assert.deepEqual(snapshots, [
-    { cls: 0, lcp_ms: 2364, vital_revision: 2 },
-    { cls: 0, lcp_ms: 2364, vital_revision: 2 },
-    { cls: 0, lcp_ms: 2364, inp_ms: 384, vital_revision: 4 },
+    { fcp_ms: 1040, vital_revision: 1 },
+    { fcp_ms: 1040, lcp_ms: 2364, vital_revision: 2 },
+    { lcp_ms: 2364, vital_revision: 1 },
+    { fcp_ms: 1040, cls: 0, lcp_ms: 2364, inp_ms: 384, vital_revision: 3 },
     { cls: 0, vital_revision: 1 },
   ])
 })
